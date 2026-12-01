@@ -34,9 +34,10 @@ class BuildTest(unittest.TestCase):
                             os.path.join(BUILD, source), output],
                         check=True, stdout=subprocess.DEVNULL)
                     with open(output, "rb") as handle:
-                        expected = handle.read()
+                        expected = handle.read().replace(b"\r\n", b"\n")
                 with open(os.path.join(ROOT, target), "rb") as handle:
-                    actual = handle.read()
+                    # Fins de ligne ignorées : un checkout Windows (core.autocrlf) peut donner du CRLF.
+                    actual = handle.read().replace(b"\r\n", b"\n")
                 self.assertTrue(actual == expected,
                         "{} ne correspond plus à .forge-build/{} : régénérez-le.".format(target, source))
 
