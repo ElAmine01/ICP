@@ -23,7 +23,7 @@ Objectif : un Claude aussi autonome que possible, **sans jamais sacrifier la sé
 - **Automatiser ce qui est réversible, verrouiller ce qui ne l'est pas.** Quatre niveaux d'action : libre, réversible, sensible, irréversible.
 - **Des hooks déterministes plutôt que des consignes.** Ce qui doit toujours s'appliquer passe par un hook testé.
 - **Le moindre privilège.** Chaque agent n'a que les outils dont il a besoin.
-- **Le bon modèle pour chaque tâche.** Claude orchestre et délègue : Haiku fait l'inventaire des fichiers, Sonnet analyse et rédige, Opus examine les contenus externes potentiellement hostiles. Un hook (`model-router`, v0.2) fera respecter cette répartition.
+- **Le bon modèle pour chaque tâche.** Claude orchestre et délègue : Haiku fait l'inventaire des fichiers, Sonnet analyse et rédige, Opus examine les contenus externes potentiellement hostiles. Un hook (`model-router`, v0.2) fait respecter cette répartition.
 - **Générer plutôt que télécharger.** Les sources externes passent par `registry/allowlist.json`.
 - **Peu mais juste.** Chaque fichier généré répond à un besoin réel.
 - **Une mémoire protégée.** Les leçons ne viennent que de l'utilisateur et des échecs constatés.

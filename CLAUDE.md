@@ -28,6 +28,7 @@ hooks/hooks.json      # déclaration des hooks PreToolUse
 hooks/block-destructive.sh   # bloque les commandes destructrices
 hooks/protect-secrets.sh     # bloque l'accès aux secrets
 hooks/confine-to-project.sh  # bloque les écritures hors du projet
+hooks/model-router.sh # v0.2 — modèle et délégation des agents du plugin (outil Agent)
 registry/allowlist.json      # v0.4 — sources externes autorisées (commit figé + empreinte)
 tests/  # tests automatiques des hooks
 .forge-build/  # sources à indentation explicite (N|code) + indent.py ; voir son README
@@ -63,7 +64,7 @@ Les dossiers de composants (`skills/`, `agents/`, `hooks/`) sont à la **racine*
 - `security` (v0.4) : `Read, Grep, Glob` ; ne peut que durcir un verdict, jamais débloquer ce que le scanner a bloqué.
 - Chaque agent fixe son `model` dans son en-tête selon la table de `VISION.md`, section 6 : haiku pour l'inventaire, sonnet pour le jugement et la rédaction, opus pour l'analyse de contenu hostile. Ne jamais mettre `inherit` sur un agent du plugin.
 - Seul `analyst` a l'outil `Agent`, et seulement pour lancer des `explorer`. Tous les autres agents l'excluent dans `disallowedTools`.
-- Quand l'orchestrateur lance un agent du plugin, il **n'indique pas de modèle** : celui de l'agent s'applique. Le hook `model-router` (v0.2) bloquera les écarts.
+- Quand l'orchestrateur lance un agent du plugin, il **n'indique pas de modèle** : celui de l'agent s'applique. Le hook `model-router` bloque les écarts ; il lit le modèle attendu dans `agents/*.md` et la table est vérifiée par `tests/test_model_router.py` contre `VISION.md`, section 6.
 - Pas de sous-agents pour un petit dépôt : déléguer coûte plus cher que lire directement.
 - Les catalogues de skills sont choisis par l'utilisateur ; ne jamais en ajouter un de sa propre initiative.
 
