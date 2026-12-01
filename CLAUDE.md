@@ -7,7 +7,7 @@ Instructions pour Claude Code quand il travaille **sur le dépôt du plugin proj
 
 project-forge est un plugin Claude Code open source (MIT) qui analyse un dépôt, interroge l'utilisateur sur ce que l'analyse n'a pas trouvé, propose un plan justifié, puis génère une configuration sur mesure. Voir `VISION.md` pour la vision et les principes, `SECURITY.md` pour le modèle de menace.
 
-**Version en cours : v0.1 — le socle de sécurité.** Ne pas coder les fonctionnalités des versions suivantes (voir « Feuille de route »).
+**Version publiée : v0.1.0 — le socle de sécurité. Prochaine : v0.2.** Ne pas coder les fonctionnalités des versions suivantes (voir « Feuille de route »).
 
 ## Arborescence
 
@@ -38,7 +38,7 @@ Les dossiers de composants (`skills/`, `agents/`, `hooks/`) sont à la **racine*
 ## Règles de travail
 
 ### Git
-- Ne jamais committer ni pousser directement sur `main`. Travailler sur une branche (`init/v0.1` pour cette version).
+- Ne jamais committer ni pousser directement sur `main`. Travailler sur une branche par sujet (ex. `feat/model-router`), fusionnée dans `main` par pull request une fois la CI verte.
 - Commits petits, un sujet par commit, au format **Conventional Commits** : `feat:`, `fix:`, `test:`, `docs:`, `ci:`, `chore:`, `refactor:`.
 - Jamais de `git push --force`, `git reset --hard`, `git clean -fd` : les hooks les bloquent, ne pas chercher à les contourner.
 
@@ -80,8 +80,8 @@ Les dossiers de composants (`skills/`, `agents/`, `hooks/`) sont à la **racine*
 
 ## Feuille de route (ne pas coder en avance)
 
-- **v0.1** — hooks de sécurité, tests, CI, documentation de base. ← en cours
-- **v0.2** — skills `init` et `interview`, agents `analyst` et `explorer`, hook `model-router` et ses tests, génération de `CLAUDE.md` et `settings.json`.
+- **v0.1** — hooks de sécurité, tests, CI, documentation de base. ✅ publiée (0.1.0)
+- **v0.2** — skills `init` et `interview`, agents `analyst` et `explorer`, hook `model-router` et ses tests, génération de `CLAUDE.md` et `settings.json`. ← prochaine
 - **v0.3** — agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche).
 - **v0.4** — skill `research`, agents `scout` et `security`, liste blanche et catalogues choisis par l'utilisateur, scanner, quarantaine et adaptation (voir `VISION.md`, section 4).
 - **v0.5** — `lessons.md`, journal des actions sensibles, commande `audit`.
