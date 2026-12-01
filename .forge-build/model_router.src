@@ -1,0 +1,151 @@
+0|# -*- coding: utf-8 -*-
+0|"""
+0|model-router : hook PreToolUse de project-forge pour l'outil Agent (anciennement Task).
+0|
+0|Fait respecter la répartition des modèles et la délégation de VISION.md, section 6 :
+0|  1. un agent du plugin (« project-forge:<nom> ») ne peut être lancé qu'avec le modèle fixé
+0|     dans son fichier agents/<nom>.md, ou sans modèle demandé (c'est alors le sien qui
+0|     s'applique) ; tout autre modèle, « inherit » compris, est bloqué ;
+0|  2. un type d'agent « project-forge:… » qui n'existe pas dans agents/ est bloqué ;
+0|  3. depuis un sous-agent du plugin : « analyst » ne peut lancer que « explorer » ; les
+0|     autres agents du plugin ne peuvent rien lancer.
+0|Les agents de l'utilisateur (sans préfixe « project-forge: ») lancés depuis la conversation
+0|principale ne sont pas concernés.
+0|
+0|Le hook BLOQUE au lieu de corriger la demande : la réécriture de l'entrée de l'outil Agent par
+0|un hook n'est pas fiable. Claude relance alors sans préciser de modèle.
+0|
+0|L'appelant est identifié par les champs agent_id / agent_type de l'événement, présents quand
+0|l'outil est appelé depuis un sous-agent. S'ils manquent, seuls le type et le modèle demandés
+0|sont contrôlés (voir SECURITY.md).
+0|
+0|Code 0 : autorisé. Code 2 : bloqué, raison sur stderr. Toute erreur bloque (échec fermé).
+0|"""
+0|from __future__ import annotations
+0|
+0|import json
+0|import os
+0|import re
+0|import sys
+0|from typing import Dict, Optional
+0|
+0|sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+0|import forge_common as fc  # noqa: E402
+0|
+0|NAME = "model-router"
+0|
+0|PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+0|AGENT_TOOLS = frozenset({"Agent", "Task"})
+0|# Qui peut lancer qui, parmi les agents du plugin (VISION.md, section 6).
+0|DELEGATION = {"analyst": frozenset({"explorer"})}
+0|
+0|_FRONTMATTER_KEY_RE = re.compile(r"^([A-Za-z_][\w-]*)\s*:\s*(.*?)\s*$")
+0|
+0|
+0|# =============================================================================================
+0|# Table des agents, lue dans agents/*.md (source unique de vérité)
+0|# =============================================================================================
+0|
+0|def read_frontmatter(path: str) -> Dict[str, str]:
+1|"""Clés simples (clé: valeur) de l'en-tête YAML d'un fichier d'agent."""
+1|with open(path, encoding="utf-8") as handle:
+2|lines = handle.read().splitlines()
+1|if not lines or lines[0].strip() != "---":
+2|raise fc.HookError("en-tête absent dans {}".format(path))
+1|values = {}  # type: Dict[str, str]
+1|for line in lines[1:]:
+2|if line.strip() == "---":
+3|return values
+2|match = _FRONTMATTER_KEY_RE.match(line)
+2|if match:
+3|values[match.group(1)] = match.group(2).strip("'\"")
+1|raise fc.HookError("en-tête non fermé dans {}".format(path))
+0|
+0|
+0|def plugin_name(root: str = PLUGIN_ROOT) -> str:
+1|with open(os.path.join(root, ".claude-plugin", "plugin.json"), encoding="utf-8") as handle:
+2|name = json.load(handle).get("name")
+1|if not isinstance(name, str) or not name:
+2|raise fc.HookError("nom du plugin absent de plugin.json")
+1|return name
+0|
+0|
+0|def agent_models(root: str = PLUGIN_ROOT) -> Dict[str, str]:
+1|"""{nom de l'agent: modèle} pour chaque fichier agents/*.md du plugin."""
+1|folder = os.path.join(root, "agents")
+1|table = {}  # type: Dict[str, str]
+1|for entry in sorted(os.listdir(folder)):
+2|if not entry.endswith(".md"):
+3|continue
+2|meta = read_frontmatter(os.path.join(folder, entry))
+2|name, model = meta.get("name"), meta.get("model")
+2|if not name or not model:
+3|raise fc.HookError("agents/{} : « name » ou « model » manquant".format(entry))
+2|table[name] = model.lower()
+1|if not table:
+2|raise fc.HookError("aucun agent trouvé dans {}".format(folder))
+1|return table
+0|
+0|
+0|# =============================================================================================
+0|# Décision
+0|# =============================================================================================
+0|
+0|def _short(agent_type: str, prefix: str) -> Optional[str]:
+1|"""« project-forge:analyst » -> « analyst » ; None pour un agent hors du plugin."""
+1|# Comparaison sans casse : « Project-Forge:explorer » ne doit pas échapper au contrôle.
+1|if not agent_type.lower().startswith(prefix.lower()):
+2|return None
+1|return agent_type[len(prefix):].lower()
+0|
+0|
+0|def decide(event: dict, table: Dict[str, str], plugin: str) -> Optional[str]:
+1|data = fc.tool_input(event)
+1|target = data.get("subagent_type") or "general-purpose"
+1|requested = data.get("model")
+1|if not isinstance(target, str):
+2|raise fc.HookError("subagent_type invalide")
+1|if requested is not None and not isinstance(requested, str):
+2|raise fc.HookError("model invalide")
+1|requested = (requested or "").strip().lower()
+1|prefix = plugin + ":"
+1|target_short = _short(target, prefix)
+1|
+1|# 1. Qui lance ? (champs présents seulement dans un sous-agent)
+1|caller = event.get("agent_type") if event.get("agent_id") else None
+1|caller_short = _short(caller, prefix) if isinstance(caller, str) else None
+1|if caller_short is not None:
+2|allowed = DELEGATION.get(caller_short, frozenset())
+2|if target_short is None or target_short not in allowed:
+3|if allowed:
+4|rule = "{} ne peut lancer que : {}".format(caller_short, ", ".join(
+6|prefix + a for a in sorted(allowed)))
+3|else:
+4|rule = "{} ne lance aucun sous-agent".format(caller_short)
+3|return ("Lancement bloqué : {} a demandé l'agent « {} ». Règle : {} "
+5|"(VISION.md, section 6).".format(caller, target, rule))
+1|
+1|# 2. Quel agent ? Les agents de l'utilisateur ne sont pas concernés.
+1|if target_short is None:
+2|return None
+1|expected = table.get(target_short)
+1|if expected is None:
+2|return ("Lancement bloqué : l'agent « {} » n'existe pas dans project-forge (agents "
+4|"connus : {}).".format(target, ", ".join(prefix + n for n in sorted(table))))
+1|
+1|# 3. Quel modèle ? Aucun (celui de l'agent s'applique) ou exactement le sien.
+1|if requested and requested != expected:
+2|return ("Lancement bloqué : l'agent « {} » doit tourner sur {} (fixé dans agents/{}.md), "
+4|"mais le modèle « {} » a été demandé. Relancez-le SANS préciser de modèle : celui "
+4|"de l'agent s'appliquera.".format(target, expected, target_short, requested))
+1|return None
+0|
+0|
+0|def check(event: dict, ctx: fc.Context) -> Optional[str]:
+1|if event.get("tool_name") not in AGENT_TOOLS:
+2|return None
+1|return decide(event, agent_models(), plugin_name())
+0|
+0|
+0|if __name__ == "__main__":
+1|sys.exit(fc.run_hook(NAME, check))
