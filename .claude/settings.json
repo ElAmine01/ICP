@@ -102,6 +102,16 @@
      "timeout": 10
    }
         ]
+      },
+      {
+ "matcher": "Agent|Task",
+        "hooks": [
+          {
+     "type": "command",
+     "command": "bash \"$CLAUDE_PROJECT_DIR/hooks/model-router.sh\"",
+     "timeout": 10
+   }
+        ]
       }
     ]
   }

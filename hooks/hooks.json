@@ -1,5 +1,5 @@
 {
-  "description": "project-forge v0.1 — socle de sécurité. Trois hooks PreToolUse déterministes : block-destructive (commandes destructrices), protect-secrets (fichiers sensibles), confine-to-project (écritures hors du projet). Chaque script lit l'événement JSON sur stdin, sort en 0 pour autoriser et en 2 pour bloquer (raison sur stderr). En cas d'entrée illisible : blocage (échec fermé).",
+  "description": "project-forge — hooks PreToolUse déterministes : block-destructive (commandes destructrices), protect-secrets (fichiers sensibles), confine-to-project (écritures hors du projet), model-router (modèle et délégation des agents du plugin). Chaque script lit l'événement JSON sur stdin, sort en 0 pour autoriser et en 2 pour bloquer (raison sur stderr). En cas d'entrée illisible : blocage (échec fermé).",
   "hooks": {
     "PreToolUse": [
       {
@@ -28,6 +28,16 @@
           {
             "type": "command",
      "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/confine-to-project.sh\"",
+     "timeout": 10
+   }
+        ]
+      },
+      {
+        "matcher": "Agent|Task",
+ "hooks": [
+          {
+     "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/model-router.sh\"",
      "timeout": 10
    }
         ]
