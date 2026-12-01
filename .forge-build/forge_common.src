@@ -1,0 +1,1112 @@
+0|# -*- coding: utf-8 -*-
+0|"""
+0|forge_common : outils partagés par les hooks de sécurité de project-forge.
+
+0|Python standard uniquement (3.8 ou plus), sans dépendance externe.
+
+0|Contrat d'un hook PreToolUse de Claude Code :
+0|  - l'événement arrive en JSON sur l'entrée standard ;
+0|  - code de sortie 0 : l'action est autorisée ;
+0|  - code de sortie 2 : l'action est bloquée et le message écrit sur stderr est renvoyé à Claude.
+0|Tout autre code de sortie NE bloque PAS l'action. C'est pourquoi toute erreur (JSON illisible,
+0|commande impossible à découper, exception imprévue) est convertie en code 2 : échec fermé.
+
+0|Contenu :
+0|  1. Chemins        : Context (projet, dossier courant, dossier personnel, dossiers temporaires)
+0| et résolution prudente des chemins.
+0|  2. Commandes      : parse_command découpe une commande Bash ou PowerShell en commandes simples
+0| (Segment). Il suit les « cd », les sous-shells, les substitutions $(…),
+0| « bash -c », « eval », « powershell -Command », « cmd /c », « sudo »,
+0|        « xargs », « find -exec »…
+0|  3. Arguments      : lecture des options (POSIX, PowerShell, git).
+0|  4. Point d'entrée : evaluate_event / run_hook appliquent le contrat ci-dessus.
+
+0|L'analyse est volontairement prudente : en cas de doute, elle bloque. Elle reste heuristique :
+0|voir SECURITY.md, section « Ce qui n'est PAS protégé ».
+0|"""
+0|from __future__ import annotations
+
+0|import base64
+0|import binascii
+0|import json
+0|import os
+0|import re
+0|import shlex
+0|import subprocess
+0|import sys
+0|import tempfile
+0|from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+0|EXIT_ALLOW = 0
+0|EXIT_BLOCK = 2
+0|IS_WINDOWS = os.name == "nt"
+
+0|# Profondeur maximale d'imbrication analysée (bash -c "sh -c 'eval …'").
+0|# Au-delà, la commande est jugée trop obscure et bloquée.
+0|MAX_DEPTH = 8
+
+
+0|class HookError(Exception):
+1|"""L'entrée ne peut pas être analysée de façon sûre : l'action sera bloquée."""
+
+
+0|# =============================================================================
+0|# 1. Chemins
+0|# =============================================================================
+
+0|def real_path(path: str) -> str:
+1|"""Chemin absolu et normalisé, liens symboliques résolus quand c'est possible."""
+1|try:
+2|return os.path.realpath(path)
+1|except (OSError, ValueError):
+2|return os.path.abspath(os.path.normpath(path))
+
+
+0|def is_within(child: str, parent: str, strict: bool = False) -> bool:
+1|"""Vrai si `child` est `parent` ou se trouve dessous (strict : dessous uniquement)."""
+1|child_n = os.path.normcase(child)
+1|parent_n = os.path.normcase(parent)
+1|try:
+2|common = os.path.commonpath([child_n, parent_n])
+1|except ValueError:  # lecteurs différents sous Windows, chemins de natures différentes
+2|return False
+1|if common != parent_n:
+2|return False
+1|return child_n != parent_n if strict else True
+
+
+0|def is_fs_root(path: str) -> bool:
+1|return os.path.dirname(path) == path
+
+
+0|def is_absolute(path: str) -> bool:
+1|"""Sous Windows, « /etc » n'est plus absolu pour Python 3.13, mais l'est pour Git Bash."""
+1|return os.path.isabs(path) or (IS_WINDOWS and path[:1] in ("/", "\\"))
+
+
+0|def split_parts(path: str) -> List[str]:
+1|"""Composants d'un chemin, quel que soit le séparateur."""
+1|return [part for part in re.split(r"[\\/]+", path) if part]
+
+
+0|def default_temp_dirs() -> List[str]:
+1|"""Dossiers temporaires du système, où suppressions et écritures sont tolérées."""
+1|found = [os.environ.get(name) for name in ("TMPDIR", "TMP", "TEMP")]
+1|found.append(tempfile.gettempdir())
+1|if not IS_WINDOWS:
+2|found.extend(["/tmp", "/var/tmp"])
+1|return [path for path in found if path]
+
+
+0|# Variables reconnues : $NOM, ${NOM}, $env:NOM et ${env:NOM} (PowerShell).
+0|_VAR_RE = re.compile(
+1|r"\$\{env:(?P<ps1>[A-Za-z_][A-Za-z0-9_]*)\}"
+1|r"|\$env:(?P<ps2>[A-Za-z_][A-Za-z0-9_]*)"
+1|r"|\$\{(?P<sh1>[A-Za-z_][A-Za-z0-9_]*)\}"
+1|r"|\$(?P<sh2>[A-Za-z_][A-Za-z0-9_]*)",
+1|re.IGNORECASE,
+0|)
+
+0|# Chemin Git Bash désignant un lecteur Windows : /c/Users/… -> C:/Users/…
+0|_GITBASH_DRIVE_RE = re.compile(r"^/([A-Za-z])(?=/|$)")
+
+0|# Pseudo-fichiers sans effet sur le disque (redirections vers « rien » ou vers la console).
+0|DEVICE_PATHS = frozenset({
+1|"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin", "/dev/tty", "/dev/zero",
+1|"nul", "nul:", "$null", "con", "con:",
+0|})
+
+0|GLOB_CHARS = frozenset("*?[")
+
+
+0|def is_device(token: str) -> bool:
+1|low = token.lower()
+1|return low in DEVICE_PATHS or low.startswith("/dev/fd/")
+
+
+0|def has_glob(text: str) -> bool:
+1|return any(char in GLOB_CHARS for char in text)
+
+
+0|class Context:
+1|"""Ce que le hook sait de l'environnement : projet, dossier courant, personnel, temporaires."""
+
+1|def __init__(self, project_dir: Optional[str], cwd: Optional[str] = None,
+3|home: Optional[str] = None, temp_dirs: Optional[Sequence[str]] = None):
+2|if not isinstance(project_dir, str) or not project_dir:
+3|raise HookError("dossier du projet inconnu (ni CLAUDE_PROJECT_DIR ni cwd dans l'événement)")
+2|self.project_dir = real_path(project_dir)
+2|if is_fs_root(self.project_dir):
+3|raise HookError("le dossier du projet est la racine du disque : confinement impossible")
+2|self.cwd = real_path(cwd) if isinstance(cwd, str) and cwd else self.project_dir
+2|self.home = real_path(home if home else os.path.expanduser("~"))
+2|candidates = default_temp_dirs() if temp_dirs is None else list(temp_dirs)
+2|self.temp_dirs = []  # type: List[str]
+2|for candidate in candidates:
+3|path = real_path(candidate)
+3|# Garde-fou : un « dossier temporaire » qui serait la racine du disque, le dossier
+3|# personnel ou l'un de ses parents ouvrirait une brèche énorme. On l'ignore.
+3|if is_fs_root(path) or is_within(self.home, path):
+4|continue
+3|if path not in self.temp_dirs:
+4|self.temp_dirs.append(path)
+
+1|@classmethod
+1|def from_event(cls, event: dict, env: Optional[Dict[str, str]] = None) -> "Context":
+2|env = os.environ if env is None else env
+2|cwd = event.get("cwd")
+2|cwd = cwd if isinstance(cwd, str) and cwd else None
+2|project = env.get("CLAUDE_PROJECT_DIR") or cwd
+2|return cls(project, cwd=cwd)
+
+1|# --- appartenance --------------------------------------------------------
+
+1|def in_project(self, path: str) -> bool:
+2|return is_within(path, self.project_dir)
+
+1|def in_temp(self, path: str) -> bool:
+2|"""Strictement sous un dossier temporaire, et jamais dans le projet lui-même
+2|(cas d'un projet situé dans un dossier temporaire)."""
+2|if self.in_project(path):
+3|return False
+2|return any(is_within(path, temp, strict=True) for temp in self.temp_dirs)
+
+1|def temp_summary(self) -> str:
+2|return ", ".join(self.temp_dirs) if self.temp_dirs else "aucun dossier temporaire reconnu"
+
+1|# --- résolution ----------------------------------------------------------
+
+1|def expand(self, token: str, cwd: Optional[str]) -> Optional[str]:
+2|"""Remplace ~ et les variables connues. Renvoie None si une partie reste inconnue :
+2|dans ce cas, impossible de savoir quel fichier serait touché."""
+2|text = token
+2|if text == "~" or text.startswith("~/") or text.startswith("~\\"):
+3|text = self.home + text[1:]
+2|elif text.startswith("~"):
+3|return None  # ~autre_utilisateur
+2|temp = self.temp_dirs[0] if self.temp_dirs else None
+2|known = {
+3|"HOME": self.home, "USERPROFILE": self.home, "PWD": cwd,
+3|"CLAUDE_PROJECT_DIR": self.project_dir, "TMPDIR": temp, "TMP": temp, "TEMP": temp,
+2|}
+2|unknown = []
+
+2|def replace(match):
+3|name = next(group for group in match.groups() if group).upper()
+3|value = known.get(name)
+3|if value is None:
+4|unknown.append(name)
+4|return ""
+3|return value
+
+2|text = _VAR_RE.sub(replace, text)
+2|if unknown or "$" in text or "`" in text:
+3|return None
+2|return text
+
+1|def to_native(self, path: str) -> str:
+2|"""Traduit les chemins Git Bash (/c/…, /tmp/…) en chemins Windows."""
+2|if not IS_WINDOWS:
+3|return path
+2|posix = path.replace("\\", "/")
+2|if posix == "/tmp" or posix.startswith("/tmp/"):
+3|return self.temp_dirs[0] + posix[4:] if self.temp_dirs else path
+2|match = _GITBASH_DRIVE_RE.match(posix)
+2|if match:
+3|rest = posix[2:]
+3|return match.group(1).upper() + ":" + (rest if rest else "/")
+2|return path
+
+1|def resolve(self, token: str, cwd: Optional[str]) -> Optional[str]:
+2|"""Chemin réel désigné par un mot de commande, relatif à `cwd` (variables et ~ remplacés).
+2|Renvoie None si le chemin ne peut pas être déterminé."""
+2|text = self.expand(token, cwd)
+2|if text is None:
+3|return None
+2|text = self.to_native(text)
+2|if not is_absolute(text):
+3|if cwd is None:
+4|return None  # dossier courant inconnu (après « cd $X » par exemple)
+3|text = os.path.join(cwd, text)
+2|return real_path(text)
+
+1|def resolve_literal(self, path: str) -> str:
+2|"""Chemin réel d'un paramètre d'outil (Read, Write…) : pris tel quel, sans variables."""
+2|text = self.to_native(path)
+2|if not is_absolute(text):
+3|text = os.path.join(self.cwd, text)
+2|return real_path(text)
+
+
+0|def describe_path(path: str, limit: int = 2000) -> str:
+1|"""Décrit ce qui existe à `path`, pour expliquer ce qui aurait été touché."""
+1|if has_glob(os.path.basename(path)):
+2|return "les éléments correspondant à « {} »".format(path)
+1|if not os.path.lexists(path):
+2|return "« {} » (inexistant pour l'instant)".format(path)
+1|if os.path.islink(path):
+2|return "le lien « {} »".format(path)
+1|if os.path.isdir(path):
+2|count = 0
+2|for _root, dirs, files in os.walk(path):
+3|count += len(dirs) + len(files)
+3|if count >= limit:
+4|return "le dossier « {} » (plus de {} éléments)".format(path, limit)
+2|return "le dossier « {} » ({} élément{})".format(path, count, "s" if count > 1 else "")
+1|return "le fichier « {} »".format(path)
+
+
+0|def short(text: str, limit: int = 160) -> str:
+1|text = " ".join(text.split())
+1|return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+0|# =============================================================================
+0|# 2. Découpage des commandes
+0|# =============================================================================
+
+0|class Segment:
+1|"""Une commande simple, après retrait des préfixes (sudo, env, VAR=…)."""
+
+1|def __init__(self, argv: List[str], redirects: List[Tuple[str, str]], cwd: Optional[str],
+3|shell: str, original: List[str], via_xargs: bool = False, nested: bool = False):
+2|self.argv = argv       # commande réelle et ses arguments
+2|self.redirects = redirects    # [(opérateur, cible)], ex. (">", "out.txt")
+2|self.cwd = cwd         # dossier courant au moment de la commande (None : inconnu)
+2|self.shell = shell            # "bash" ou "powershell" (cmd.exe est traité comme PowerShell)
+2|self.original = original      # mots d'origine, préfixes compris, pour les messages
+2|self.via_xargs = via_xargs    # les arguments réels viendront de l'entrée standard
+2|self.nested = nested          # issue d'une substitution $(…) : sa sortie sert d'argument
+2|self.piped = False     # reçoit la sortie d'une autre commande (« a | b »)
+
+1|@property
+1|def name(self) -> str:
+2|return command_name(self.argv[0]) if self.argv else ""
+
+1|@property
+1|def args(self) -> List[str]:
+2|return self.argv[1:]
+
+1|@property
+1|def prefix(self) -> List[str]:
+2|"""Mots retirés en tête (VAR=…, sudo, env…)."""
+2|return self.original[:len(self.original) - len(self.argv)]
+
+1|def text(self) -> str:
+2|words = self.original or self.argv
+2|redirects = ["{} {}".format(op, target) for op, target in self.redirects]
+2|return short(" ".join(list(words) + redirects))
+
+1|def __repr__(self) -> str:
+2|return "Segment({!r}, cwd={!r})".format(self.argv, self.cwd)
+
+
+0|def command_name(word: str) -> str:
+1|"""Nom de commande normalisé : sans chemin, en minuscules, sans extension Windows."""
+1|base = re.split(r"[\\/]", word)[-1].lower()
+1|for suffix in (".exe", ".cmd", ".bat"):
+2|if base.endswith(suffix):
+3|return base[:-len(suffix)]
+1|return base
+
+
+0|POSIX_SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "ash", "mksh", "fish"})
+0|POWERSHELLS = frozenset({"powershell", "pwsh"})
+0|CD_COMMANDS = frozenset({"cd", "chdir", "pushd", "set-location", "sl", "push-location"})
+0|POP_COMMANDS = frozenset({"popd", "pop-location"})
+
+0|# Mots qui précèdent une commande sans en être une.
+0|PREFIX_WORDS = frozenset({"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}",
+3|"time", "coproc"})
+
+0|# Commandes qui en lancent une autre : on les retire pour analyser la vraie commande.
+0|WRAPPERS = frozenset({
+1|"sudo", "doas", "env", "nohup", "nice", "ionice", "command", "builtin", "exec", "stdbuf",
+1|"timeout", "xargs", "watch", "busybox", "caffeinate", "unbuffer", "chronic", "pkexec", "run0",
+1|"setsid",
+0|})
+0|WRAPPER_VALUE_OPTIONS = {
+1|"sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T", "--user", "--group",
+2|"--host", "--prompt", "--chdir", "--role", "--type", "--other-user",
+2|"--close-from", "--command-timeout"},
+1|"doas": {"-u", "-C"},
+1|"env": {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"},
+1|"nice": {"-n", "--adjustment"},
+1|"ionice": {"-c", "-n", "-p", "-P", "-u", "--class", "--classdata"},
+1|"timeout": {"-s", "--signal", "-k", "--kill-after"},
+1|"xargs": {"-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a", "--arg-file", "--delimiter",
+2|"--max-args", "--max-procs", "--max-lines", "--replace", "--eof", "--max-chars"},
+1|"watch": {"-n", "--interval"},
+1|"stdbuf": {"-i", "-o", "-e"},
+1|"exec": {"-a"},
+0|}
+0|WRAPPER_POSITIONALS = {"timeout": 1}  # « timeout 5 commande » : la durée précède la commande
+
+0|_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=")
+0|_PS_ASSIGNMENT_RE = re.compile(r"^\$[\w:]+(\[[^\]]*\])?[-+*/?]?=")
+
+0|# Opérateurs reconnus, du plus long au plus court.
+0|_OPERATORS = sorted({
+1|"&>>", "<<<", "<<-", ";;&", ";;", "&&", "||", "|&", "&>", ">>", ">|", ">&", "<&", "<>", "<<",
+1|";", "&", "|", "(", ")", "<", ">", "\n", "{", "}",
+0|}, key=len, reverse=True)
+0|REDIRECT_OPS = frozenset({">", ">>", ">|", "&>", "&>>", "<>", ">&", "<&", "<", "<<", "<<<", "<<-"})
+0|WRITE_REDIRECT_OPS = frozenset({">", ">>", ">|", "&>", "&>>", "<>", ">&"})
+0|HEREDOC_OPS = frozenset({"<<", "<<-", "<<<"})
+0|_PUNCTUATION = {"bash": "();<>|&\n", "powershell": "();<>|&\n{}"}
+
+0|# « 2>fichier », « 2>&1 » : le numéro de descripteur est retiré avant le découpage.
+0|_FD_PREFIX_RE = re.compile(r"(^|[\s;&|(])\d+(?=[<>])")
+
+0|# Les substitutions $(…) et `…` sont analysées à part, puis remplacées par ce mot,
+0|# qui se comporte comme une variable inconnue.
+0|SUBST_PLACEHOLDER = "$__FORGE_SUBST__"
+
+0|# Caractères Unicode privés qui masquent la ponctuation placée entre guillemets.
+0|_HIDE_BASE = 0xE000
+
+
+0|def is_fd_dup(op: str, target: str) -> bool:
+1|"""« >&2 », « <&0 », « >&- » : duplication ou fermeture de descripteur, pas un fichier."""
+1|return op in (">&", "<&") and (target.isdigit() or target == "-")
+
+
+0|def _split_operators(token: str) -> List[str]:
+1|out, i = [], 0
+1|while i < len(token):
+2|for op in _OPERATORS:
+3|if token.startswith(op, i):
+4|out.append(op)
+4|i += len(op)
+4|break
+2|else:
+3|out.append(token[i])
+3|i += 1
+1|return out
+
+
+0|def unquote(token: str) -> str:
+1|if len(token) >= 2 and token[0] == token[-1] and token[0] in "'\"":
+2|return token[1:-1]
+1|return token
+
+
+0|def _hide(char: str, punctuation: str) -> str:
+1|index = punctuation.find(char)
+1|return chr(_HIDE_BASE + index) if index >= 0 else char
+
+
+0|def _reveal(word: str, punctuation: str) -> str:
+1|out = []
+1|for char in word:
+2|code = ord(char) - _HIDE_BASE
+2|out.append(punctuation[code] if 0 <= code < len(punctuation) else char)
+1|return "".join(out)
+
+
+0|def _protect_quoted(text: str, shell: str) -> str:
+1|"""Masque la ponctuation placée entre guillemets ou échappée (« \\; »), pour qu'un « ; »
+1|ou un « | » entre guillemets reste un argument et ne soit pas pris pour un opérateur."""
+1|punctuation = _PUNCTUATION[shell]
+1|escape = "\\" if shell == "bash" else "`"
+1|out = []
+1|quote = None
+1|i, n = 0, len(text)
+1|while i < n:
+2|char = text[i]
+2|if char == escape and quote != "'" and i + 1 < n:
+3|out.append(char)
+3|out.append(_hide(text[i + 1], punctuation))
+3|i += 2
+3|continue
+2|if quote is None and char in "'\"":
+3|quote = char
+2|elif quote is not None and char == quote:
+3|quote = None
+2|elif quote is not None:
+3|char = _hide(char, punctuation)
+2|out.append(char)
+2|i += 1
+1|return "".join(out)
+
+
+0|def _tokenize(text: str, shell: str) -> List[Tuple[str, str]]:
+1|"""Découpe en mots et opérateurs. Bash : règles POSIX (guillemets retirés, « \\ » échappe).
+1|PowerShell : « \\ » n'échappe rien (chemins Windows) ; les guillemets sont retirés ensuite."""
+1|punctuation = _PUNCTUATION[shell]
+1|lexer = shlex.shlex(_protect_quoted(text, shell), posix=(shell == "bash"),
+3|punctuation_chars=punctuation)
+1|lexer.whitespace = " \t\r"   # le saut de ligne sépare des commandes : ce n'est pas un blanc
+1|lexer.whitespace_split = True
+1|lexer.commenters = ""        # « # » n'est pas traité comme un commentaire (analyse prudente)
+1|try:
+2|raw = list(lexer)
+1|except ValueError as exc:
+2|raise HookError("commande impossible à découper ({})".format(exc))
+1|tokens = []  # type: List[Tuple[str, str]]
+1|for token in raw:
+2|if token and all(char in punctuation for char in token):
+3|tokens.extend(("op", op) for op in _split_operators(token))
+2|else:
+3|word = _reveal(token, punctuation)
+3|tokens.append(("word", word if shell == "bash" else unquote(word)))
+1|return tokens
+
+
+0|# --- documents intégrés (heredoc) ------------------------------------------------
+
+0|_HEREDOC_RE = re.compile(
+1|r"(?<!<)<<(?!<)(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|(\\?[A-Za-z_][A-Za-z0-9_.-]*))"
+0|)
+0|_HEREDOC_RUNNERS = POSIX_SHELLS | POWERSHELLS | {"eval", "source"}
+
+
+0|def _outside_quotes(line: str) -> List[bool]:
+1|"""Pour chaque caractère : vrai s'il est hors guillemets."""
+1|mask = []
+1|quote = None
+1|escaped = False
+1|for char in line:
+2|mask.append(quote is None and not escaped)
+2|if escaped:
+3|escaped = False
+2|elif char == "\\" and quote != "'":
+3|escaped = True
+2|elif quote is None and char in "'\"":
+3|quote = char
+2|elif quote is not None and char == quote:
+3|quote = None
+1|return mask
+
+
+0|def _heredoc_markers(line: str) -> List[Tuple[bool, str, bool]]:
+1|"""[(tabulations retirées, délimiteur, délimiteur entre guillemets)] des « <<EOF » de la ligne."""
+1|mask = _outside_quotes(line)
+1|found = []
+1|for match in _HEREDOC_RE.finditer(line):
+2|if not mask[match.start()]:
+3|continue
+2|if match.group(2) is not None:
+3|delimiter, quoted = match.group(2), True
+2|elif match.group(3) is not None:
+3|delimiter, quoted = match.group(3), True
+2|else:
+3|raw = match.group(4)
+3|delimiter, quoted = raw.lstrip("\\"), raw.startswith("\\")
+2|if delimiter:
+3|found.append((match.group(1) == "-", delimiter, quoted))
+1|return found
+
+
+0|def _line_feeds_shell(line: str) -> bool:
+1|"""Le document intégré de cette ligne est-il envoyé à un shell (donc exécuté) ?"""
+1|words = re.findall(r"[A-Za-z0-9_./\\-]+", line)
+1|return any(command_name(word) in _HEREDOC_RUNNERS for word in words)
+
+
+0|def strip_heredocs(text: str) -> str:
+1|"""Retire le contenu des documents intégrés (cat > f <<'EOF' … EOF) : c'est du texte écrit
+1|dans un fichier, pas des commandes. Exceptions :
+1|  - un document envoyé à un shell (« bash <<EOF ») est conservé, car il sera exécuté ;
+1|  - si le délimiteur n'est pas entre guillemets, bash exécute les $(…) du contenu :
+1|    ces substitutions sont conservées pour être analysées."""
+1|lines = text.split("\n")
+1|out = []  # type: List[str]
+1|i = 0
+1|while i < len(lines):
+2|line = lines[i]
+2|out.append(line)
+2|i += 1
+2|for strip_tabs, delimiter, quoted in _heredoc_markers(line):
+3|keep = _line_feeds_shell(line)
+3|while i < len(lines):
+4|body = lines[i]
+4|i += 1
+4|candidate = body.lstrip("\t") if strip_tabs else body
+4|if candidate.rstrip("\r") == delimiter:
+5|break
+4|if keep:
+5|out.append(body)
+4|elif not quoted:
+5|out.extend(extract_substitutions(body, "bash")[1])
+1|return "\n".join(out)
+
+
+0|# --- substitutions de commande ---------------------------------------------------
+
+0|def _matching_paren(text: str, start: int, escape: str) -> Optional[int]:
+1|"""Indice de la parenthèse fermante correspondant à text[start] == '('."""
+1|depth, i, quote = 0, start, None
+1|while i < len(text):
+2|char = text[i]
+2|if char == escape and quote != "'":
+3|i += 2
+3|continue
+2|if quote:
+3|if char == quote:
+4|quote = None
+2|elif char in "'\"":
+3|quote = char
+2|elif char == "(":
+3|depth += 1
+2|elif char == ")":
+3|depth -= 1
+3|if depth == 0:
+4|return i
+2|i += 1
+1|return None
+
+
+0|def extract_substitutions(text: str, shell: str) -> Tuple[str, List[str]]:
+1|"""Extrait le contenu des $(…) et, en Bash, des `…`, y compris entre guillemets doubles.
+1|Renvoie (texte où chaque substitution est remplacée par SUBST_PLACEHOLDER, contenus)."""
+1|escape = "\\" if shell == "bash" else "`"
+1|out = []    # type: List[str]
+1|found = []  # type: List[str]
+1|i, n = 0, len(text)
+1|in_single = in_double = False
+1|while i < n:
+2|char = text[i]
+2|if in_single:
+3|out.append(char)
+3|if char == "'":
+4|in_single = False
+3|i += 1
+3|continue
+2|if char == escape and i + 1 < n:
+3|out.append(text[i:i + 2])
+3|i += 2
+3|continue
+2|if char == "'" and not in_double:
+3|in_single = True
+2|elif char == '"':
+3|in_double = not in_double
+2|elif text.startswith("$(", i):
+3|end = _matching_paren(text, i + 1, escape)
+3|if end is None:
+4|raise HookError("substitution « $( » non fermée")
+3|found.append(text[i + 2:end])
+3|out.append(SUBST_PLACEHOLDER)
+3|i = end + 1
+3|continue
+2|elif char == "`" and shell == "bash":
+3|end = text.find("`", i + 1)
+3|if end == -1:
+4|raise HookError("substitution « ` » non fermée")
+3|found.append(text[i + 1:end])
+3|out.append(SUBST_PLACEHOLDER)
+3|i = end + 1
+3|continue
+2|out.append(char)
+2|i += 1
+1|return "".join(out), found
+
+
+0|# --- commandes qui exécutent une autre commande -------------------------------------
+
+0|def _posix_shell_script(argv: List[str]) -> Optional[str]:
+1|"""Pour « bash -c 'script' » (ou -lc, -ec…) et « su -c », renvoie le script."""
+1|name = command_name(argv[0])
+1|args = argv[1:]
+1|i = 0
+1|while i < len(args):
+2|arg = args[i]
+2|if arg == "--":
+3|return None
+2|if name == "su":
+3|if arg in ("-c", "--command"):
+4|return args[i + 1] if i + 1 < len(args) else None
+3|if arg.startswith("--command="):
+4|return arg.split("=", 1)[1]
+3|i += 1
+3|continue
+2|if arg in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file"):
+3|i += 2
+3|continue
+2|if arg.startswith("-") and not arg.startswith("--") and "c" in arg[1:]:
+3|return args[i + 1] if i + 1 < len(args) else None
+2|if arg.startswith(("-", "+")):
+3|i += 1
+3|continue
+2|return None  # « bash script.sh » : le fichier n'est pas analysé
+1|return None
+
+
+0|_PS_VALUE_OPTIONS = ("executionpolicy", "windowstyle", "workingdirectory", "wd",
+2|"configurationname", "outputformat", "inputformat", "version",
+2|"psconsolefile", "custompipename", "settingsfile")
+
+
+0|def _powershell_script(argv: List[str]) -> Optional[str]:
+1|"""Pour « powershell -Command … », « pwsh -c … » ou « -EncodedCommand <base64> »."""
+1|args = argv[1:]
+1|i = 0
+1|while i < len(args):
+2|arg = args[i]
+2|low = arg.lower()
+2|if len(low) > 1 and low[0] in ("-", "/"):
+3|key = low[1:]
+3|if key[0] == "c" and "command".startswith(key):
+4|return " ".join(args[i + 1:]) or None
+3|if key == "ec" or (key[0] == "e" and "encodedcommand".startswith(key)):
+4|if i + 1 >= len(args):
+5|return None
+4|try:
+5|return base64.b64decode(args[i + 1]).decode("utf-16-le")
+4|except (binascii.Error, ValueError, UnicodeDecodeError):
+5|raise HookError("commande PowerShell encodée illisible")
+3|if key[0] == "f" and "file".startswith(key):
+4|return None  # script dans un fichier : non analysé
+3|if any(option.startswith(key) for option in _PS_VALUE_OPTIONS):
+4|i += 2
+4|continue
+3|i += 1
+3|continue
+2|return " ".join(args[i:])  # premier argument positionnel : exécuté comme commande
+1|return None
+
+
+0|def _cmd_script(argv: List[str]) -> Optional[str]:
+1|"""Pour « cmd /c … » ou « cmd /k … »."""
+1|args = argv[1:]
+1|for i, arg in enumerate(args):
+2|if arg.lower() in ("/c", "/k", "/r"):
+3|return " ".join(unquote(item) for item in args[i + 1:]) or None
+1|return None
+
+
+0|def split_find_args(args: Sequence[str]) -> Tuple[List[str], List[str]]:
+1|"""Sépare les points de départ de « find » de son expression."""
+1|i = 0
+1|while i < len(args):
+2|arg = args[i]
+2|if arg in ("-H", "-L", "-P") or (arg.startswith("-O") and len(arg) > 2):
+3|i += 1
+2|elif arg == "-D":
+3|i += 2
+2|else:
+3|break
+1|starts = []
+1|while i < len(args) and not args[i].startswith("-") and args[i] not in ("(", "!", ")", ","):
+2|starts.append(args[i])
+2|i += 1
+1|return starts or ["."], list(args[i:])
+
+
+0|def _strip_wrappers(words: List[str], shell: str) -> Tuple[List[str], bool]:
+1|"""Retire VAR=valeur, if/then/do…, sudo, env, nohup, timeout, xargs… en tête de commande."""
+1|i, n, via_xargs = 0, len(words), False
+1|while i < n:
+2|word = words[i]
+2|if shell == "bash" and _ASSIGNMENT_RE.match(word):
+3|i += 1
+3|continue
+2|if shell == "powershell":
+3|if word.startswith("$") and i + 1 < n and words[i + 1] in ("=", "+=", "-=", "??="):
+4|i += 2
+4|continue
+3|if _PS_ASSIGNMENT_RE.match(word):
+4|i += 1
+4|continue
+2|name = command_name(word)
+2|if name in PREFIX_WORDS:
+3|i += 1
+3|continue
+2|if name in WRAPPERS:
+3|via_xargs = via_xargs or name == "xargs"
+3|i += 1
+3|value_options = WRAPPER_VALUE_OPTIONS.get(name, set())
+3|positionals = WRAPPER_POSITIONALS.get(name, 0)
+3|while i < n:
+4|current = words[i]
+4|if current == "--":
+5|i += 1
+5|break
+4|if current.startswith("-") and len(current) > 1:
+5|i += 2 if current in value_options else 1
+5|continue
+4|if name == "env" and "=" in current:
+5|i += 1
+5|continue
+4|if positionals:
+5|positionals -= 1
+5|i += 1
+5|continue
+4|break
+3|continue
+2|break
+1|return words[i:], via_xargs
+
+
+0|def _expand_segment(words: List[str], redirects: List[Tuple[str, str]], cwd: Optional[str],
+2|shell: str, ctx: Context, depth: int, nested: bool) -> Tuple[Segment, List[Segment]]:
+1|"""Construit le segment principal et analyse les commandes qu'il exécute lui-même."""
+1|argv, via_xargs = _strip_wrappers(words, shell)
+1|main = Segment(argv, redirects, cwd, shell, list(words), via_xargs, nested)
+1|extras = []  # type: List[Segment]
+1|if not argv:
+2|return main, extras
+1|name = main.name
+1|script, script_shell = None, shell
+1|if name in POSIX_SHELLS or name == "su":
+2|script, script_shell = _posix_shell_script(argv), "bash"
+1|elif name in POWERSHELLS:
+2|script, script_shell = _powershell_script(argv), "powershell"
+1|elif name == "cmd":
+2|script, script_shell = _cmd_script(argv), "powershell"
+1|elif name == "eval" and shell == "bash":
+2|script = " ".join(argv[1:])
+1|elif name in ("invoke-expression", "iex") and shell == "powershell":
+2|script = " ".join(argv[1:])
+1|if script:
+2|extras.extend(parse_command(script, script_shell, ctx, cwd, depth + 1, nested))
+1|if name == "find" and shell == "bash":
+2|extras.extend(_find_exec_segments(main, ctx, depth))
+1|return main, extras
+
+
+0|def _find_exec_segments(seg: Segment, ctx: Context, depth: int) -> List[Segment]:
+1|"""« find X -exec cmd {} ; » : analyse cmd en remplaçant {} par un élément situé sous X."""
+1|starts, expression = split_find_args(seg.args)
+1|out = []  # type: List[Segment]
+1|i = 0
+1|while i < len(expression):
+2|if expression[i] in ("-exec", "-execdir", "-ok", "-okdir"):
+3|j = i + 1
+3|sub = []
+3|while j < len(expression) and expression[j] not in (";", "+"):
+4|sub.append(expression[j])
+4|j += 1
+3|for start in starts:
+4|element = start.rstrip("/\\") + "/_"   # « _ » : un élément trouvé par find
+4|replaced = [word.replace("{}", element) for word in sub]
+4|main, extras = _expand_segment(replaced, [], seg.cwd, seg.shell, ctx, depth + 1, seg.nested)
+4|out.extend(extras)
+4|out.append(main)
+3|i = j
+2|i += 1
+1|return out
+
+
+0|def _cd_target(seg: Segment, ctx: Context) -> Optional[str]:
+1|args = [arg for arg in seg.args if not (arg.startswith("-") and arg != "-")]
+1|if not args:
+2|return ctx.home
+1|if args[0] == "-":
+2|return None
+1|return ctx.resolve(args[0], seg.cwd)
+
+
+0|class _Builder:
+1|"""Accumule les mots d'une commande simple et suit le dossier courant."""
+
+1|def __init__(self, shell: str, ctx: Context, cwd: Optional[str], depth: int, nested: bool):
+2|self.shell, self.ctx, self.cwd, self.depth, self.nested = shell, ctx, cwd, depth, nested
+2|self.words = []       # type: List[str]
+2|self.redirects = []   # type: List[Tuple[str, str]]
+2|self.pending = None   # type: Optional[str]
+2|self.piped = False
+2|self.stack = []       # type: List[Optional[str]]
+2|self.segments = []    # type: List[Segment]
+
+1|def flush(self, next_piped: bool = False) -> None:
+2|if self.words or self.redirects:
+3|main, extras = _expand_segment(self.words, self.redirects, self.cwd, self.shell,
+5|self.ctx, self.depth, self.nested)
+3|main.piped = self.piped
+3|self.segments.extend(extras)
+3|self.segments.append(main)
+3|if main.name in CD_COMMANDS:
+4|self.cwd = _cd_target(main, self.ctx)
+3|elif main.name in POP_COMMANDS:
+4|self.cwd = None
+2|self.words, self.redirects, self.pending = [], [], None
+2|self.piped = next_piped
+
+
+0|def parse_command(command: str, shell: str, ctx: Context, cwd: Optional[str],
+2|depth: int = 0, nested: bool = False) -> List[Segment]:
+1|"""Liste à plat de toutes les commandes simples que `command` peut exécuter."""
+1|if depth > MAX_DEPTH:
+2|raise HookError("commande trop imbriquée pour être analysée de façon sûre")
+1|if not isinstance(command, str):
+2|raise HookError("commande absente ou invalide")
+1|text = command.replace("\r\n", "\n")
+1|if shell == "bash":
+2|text = text.replace("\\\n", "")
+2|text = strip_heredocs(text)
+1|text = _FD_PREFIX_RE.sub(r"\1", text)
+1|text, inner_commands = extract_substitutions(text, shell)
+
+1|segments = []  # type: List[Segment]
+1|for inner in inner_commands:
+2|segments.extend(parse_command(inner, shell, ctx, cwd, depth + 1, nested=True))
+
+1|builder = _Builder(shell, ctx, cwd, depth, nested)
+1|for kind, token in _tokenize(text, shell):
+2|if kind == "op":
+3|if token in REDIRECT_OPS:
+4|builder.pending = token
+3|elif token in ("|", "|&"):
+4|builder.flush(next_piped=True)
+3|elif token == "(":
+4|builder.flush()
+4|builder.stack.append(builder.cwd)  # un sous-shell isole ses « cd »
+3|elif token == ")":
+4|builder.flush()
+4|if builder.stack:
+5|builder.cwd = builder.stack.pop()
+3|else:
+4|builder.flush()
+3|continue
+2|if builder.pending is not None:
+3|builder.redirects.append((builder.pending, token))
+3|builder.pending = None
+3|continue
+2|builder.words.append(token)
+1|builder.flush()
+1|return segments + builder.segments
+
+
+0|# =============================================================================
+0|# 3. Arguments
+0|# =============================================================================
+
+0|def short_cluster_has(arg: str, letter: str) -> bool:
+1|"""Vrai pour une option courte, éventuellement groupée, contenant `letter` : -rf, -fd, -uf…"""
+1|return arg.startswith("-") and not arg.startswith("--") and len(arg) > 1 and letter in arg[1:]
+
+
+0|def operands(args: Sequence[str],
+2|value_options: Sequence[str] = ()) -> Tuple[List[str], Dict[str, List[str]]]:
+1|"""Sépare les opérandes des options (style POSIX). Renvoie (opérandes, options -> valeurs)."""
+1|found = []  # type: List[str]
+1|named = {}  # type: Dict[str, List[str]]
+1|i, after_dashes = 0, False
+1|while i < len(args):
+2|arg = args[i]
+2|if after_dashes or arg == "-":
+3|found.append(arg)
+2|elif arg == "--":
+3|after_dashes = True
+2|elif arg.startswith("--") and "=" in arg:
+3|key, value = arg.split("=", 1)
+3|named.setdefault(key, []).append(value)
+2|elif arg in value_options:
+3|named.setdefault(arg, []).append(args[i + 1] if i + 1 < len(args) else "")
+3|i += 1
+2|elif arg.startswith("-") and len(arg) > 1:
+3|# « -sSLo fichier » : la dernière lettre du groupe attend une valeur
+3|if not arg.startswith("--") and len(arg) > 2 and ("-" + arg[-1]) in value_options:
+4|named.setdefault("-" + arg[-1], []).append(args[i + 1] if i + 1 < len(args) else "")
+4|i += 1
+3|named.setdefault(arg, []).append("")
+2|else:
+3|found.append(arg)
+2|i += 1
+1|return found, named
+
+
+0|_NUMBER_RE = re.compile(r"^-\d")
+
+
+0|def _ps_list(value: str) -> List[str]:
+1|return [part.strip().strip("'\"") for part in value.split(",") if part.strip()]
+
+
+0|def _ps_param_name(key: str, names: Sequence[str]) -> Optional[str]:
+1|if not key:
+2|return None
+1|if key in names:
+2|return key
+1|matches = [name for name in names if name.startswith(key)]
+1|return matches[0] if len(matches) == 1 else None
+
+
+0|def ps_params(args: Sequence[str],
+2|value_names: Sequence[str]) -> Tuple[Dict[str, List[str]], List[str]]:
+1|"""Paramètres PowerShell (abréviations acceptées) et options cmd.exe (/s, /q).
+1|Renvoie (paramètres nommés -> valeurs, arguments positionnels)."""
+1|named = {} # type: Dict[str, List[str]]
+1|positionals = []  # type: List[str]
+1|i = 0
+1|while i < len(args):
+2|arg = args[i]
+2|if len(arg) > 1 and arg[0] == "-" and not _NUMBER_RE.match(arg):
+3|key, sep, inline = arg[1:].partition(":")
+3|key = key.lower()
+3|full = _ps_param_name(key, value_names)
+3|if full is not None:
+4|if sep:
+5|value = inline
+4|elif i + 1 < len(args):
+5|i += 1
+5|value = args[i]
+4|else:
+5|value = ""
+4|named.setdefault(full, []).extend(_ps_list(value))
+3|else:
+4|named.setdefault(key, []).append("")
+3|i += 1
+3|continue
+2|if len(arg) == 2 and arg[0] == "/" and arg[1].isalpha():
+3|named.setdefault(arg.lower(), []).append("")
+3|i += 1
+3|continue
+2|positionals.extend(_ps_list(arg))
+2|i += 1
+1|return named, positionals
+
+
+0|def ps_switch(named: Dict[str, List[str]], full_name: str) -> bool:
+1|"""Vrai si un interrupteur (éventuellement abrégé : -r, -rec) correspond à `full_name`."""
+1|return any(key and not key.startswith("/") and full_name.startswith(key) for key in named)
+
+
+0|_GIT_VALUE_OPTIONS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace",
+2|"--exec-path", "--config-env", "--super-prefix", "--list-cmds"})
+
+
+0|def git_parse(args: Sequence[str]) -> Tuple[Optional[str], List[str], List[str], List[str]]:
+1|"""Renvoie (sous-commande, arguments, dossiers -C, chemins --git-dir/--work-tree)."""
+1|dirs = []   # type: List[str]
+1|paths = []  # type: List[str]
+1|i = 0
+1|while i < len(args):
+2|arg = args[i]
+2|if arg in _GIT_VALUE_OPTIONS:
+3|value = args[i + 1] if i + 1 < len(args) else ""
+3|if arg == "-C":
+4|dirs.append(value)
+3|elif arg in ("--git-dir", "--work-tree"):
+4|paths.append(value)
+3|i += 2
+3|continue
+2|if arg.startswith(("--git-dir=", "--work-tree=")):
+3|paths.append(arg.split("=", 1)[1])
+3|i += 1
+3|continue
+2|if arg.startswith("-"):
+3|i += 1
+3|continue
+2|return arg.lower(), list(args[i + 1:]), dirs, paths
+1|return None, [], dirs, paths
+
+
+0|STDIN_INTERPRETERS = POSIX_SHELLS | POWERSHELLS | frozenset({
+1|"cmd", "python", "python3", "py", "node", "perl", "ruby", "php", "iex", "invoke-expression",
+0|})
+
+
+0|def executes_stdin(seg: Segment) -> bool:
+1|"""Vrai pour « … | sh », « … | python », « … | iex » : du code reçu par un tube est exécuté."""
+1|if not seg.piped or seg.name not in STDIN_INTERPRETERS:
+2|return False
+1|if seg.name in ("iex", "invoke-expression"):
+2|return not seg.args
+1|for arg in seg.args:
+2|if arg == "-" or (arg == "-s" and seg.name in POSIX_SHELLS):
+3|return True
+2|if arg.startswith("-") or (arg.startswith("/") and seg.name == "cmd"):
+3|continue
+2|return False   # un script, une commande (-c …) ou un module (-m …) est fourni
+1|return True
+
+
+0|# =============================================================================
+0|# 4. Événements, git et point d'entrée
+0|# =============================================================================
+
+0|SHELL_TOOLS = {"Bash": "bash", "PowerShell": "powershell"}
+
+
+0|def tool_input(event: dict) -> dict:
+1|data = event.get("tool_input")
+1|if not isinstance(data, dict):
+2|raise HookError("tool_input absent ou invalide")
+1|return data
+
+
+0|def shell_segments(event: dict, ctx: Context) -> Optional[List[Segment]]:
+1|"""Segments de la commande si l'outil est un shell, sinon None."""
+1|shell = SHELL_TOOLS.get(event.get("tool_name"))
+1|if shell is None:
+2|return None
+1|command = tool_input(event).get("command")
+1|if not isinstance(command, str):
+2|raise HookError("commande absente de l'événement")
+1|return parse_command(command, shell, ctx, ctx.cwd)
+
+
+0|def run_git(args: Sequence[str], cwd: Optional[str], timeout: float = 3.0) -> Optional[str]:
+1|"""Lance une commande git en lecture seule pour décrire ce qui serait touché.
+1|core.fsmonitor est désactivé : un dépôt piégé ne peut pas faire exécuter de programme à
+1|travers cette commande. Renvoie la sortie, ou None en cas d'échec."""
+1|if not cwd or not os.path.isdir(cwd):
+2|return None
+1|env = dict(os.environ)
+1|env.update({"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", "LANG": "C"})
+1|command = ["git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"] + list(args)
+1|try:
+2|result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+4|stderr=subprocess.DEVNULL, timeout=timeout, env=env)
+1|except (OSError, subprocess.SubprocessError, ValueError):
+2|return None
+1|if result.returncode != 0:
+2|return None
+1|return result.stdout.decode("utf-8", "replace")
+
+
+0|def _emit(message: str) -> None:
+1|data = (message.rstrip() + "\n").encode("utf-8", "replace")
+1|try:
+2|sys.stderr.buffer.write(data)
+2|sys.stderr.flush()
+1|except (AttributeError, OSError):
+2|pass
+
+
+0|CheckFunction = Callable[[dict, Context], Optional[str]]
+
+
+0|def _failure(name: str, exc: BaseException) -> str:
+1|return ("[project-forge · {}] Action bloquée par précaution : l'entrée n'a pas pu être "
+2|"analysée de façon sûre ({}: {}).".format(name, type(exc).__name__, exc))
+
+
+0|def evaluate_event(name: str, check: CheckFunction, event: object,
+2|ctx: Optional[Context] = None) -> Tuple[int, str]:
+1|"""Applique `check` à un événement déjà décodé. Renvoie (code de sortie, message)."""
+1|try:
+2|if not isinstance(event, dict):
+3|raise HookError("l'événement n'est pas un objet JSON")
+2|context = ctx if ctx is not None else Context.from_event(event)
+2|reason = check(event, context)
+1|except Exception as exc:  # échec fermé : toute erreur bloque
+2|return EXIT_BLOCK, _failure(name, exc)
+1|if reason:
+2|return EXIT_BLOCK, "[project-forge · {}] {}".format(name, reason)
+1|return EXIT_ALLOW, ""
+
+
+0|def evaluate(name: str, check: CheckFunction, raw: bytes) -> Tuple[int, str]:
+1|"""Applique `check` à un événement brut (octets lus sur l'entrée standard)."""
+1|try:
+2|text = raw.decode("utf-8-sig")
+2|if not text.strip():
+3|raise HookError("entrée vide")
+2|event = json.loads(text)
+1|except Exception as exc:
+2|return EXIT_BLOCK, _failure(name, exc)
+1|return evaluate_event(name, check, event)
+
+
+0|def run_hook(name: str, check: CheckFunction) -> int:
+1|try:
+2|raw = sys.stdin.buffer.read()
+1|except Exception:  # entrée standard indisponible : evaluate bloquera (entrée vide)
+2|raw = b""
+1|code, message = evaluate(name, check, raw)
+1|if message:
+2|_emit(message)
+1|return code

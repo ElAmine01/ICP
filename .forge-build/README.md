@@ -1,0 +1,20 @@
+# .forge-build — sources à indentation explicite
+
+Certains fichiers Python du plugin sont écrits ici dans un format où **chaque ligne commence par son niveau d'indentation** (`0|`, `1|`, `2|`… ; un niveau = 4 espaces). Ce format résiste aux outils qui abîment les espaces en début de ligne (copier-coller, certaines interfaces de chat ou d'édition).
+
+| Source | Fichier généré |
+|---|---|
+| `forge_common.src` | `hooks/lib/forge_common.py` |
+| `test_build.src` | `tests/test_build.py` |
+
+## Régénérer
+
+```bash
+python .forge-build/indent.py .forge-build/forge_common.src hooks/lib/forge_common.py
+```
+
+## Règles
+
+- Modifier **la source**, puis régénérer : ne pas éditer le fichier généré à la main.
+- Committer la source et le fichier généré ensemble.
+- Le test `tests/test_build.py` (lancé par `bash tests/run.sh` et la CI) échoue si le fichier généré ne correspond plus à sa source.

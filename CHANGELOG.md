@@ -8,6 +8,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 Prochaine version : **v0.2.0** (voir la feuille de route).
 
+### Ajouté
+
+- `.forge-build/` versionné : sources à indentation explicite (`forge_common.src`, `test_build.src`), générateur `indent.py` et README. Le test `tests/test_build.py` échoue si un fichier généré ne correspond plus à sa source.
+
 ## [0.1.0] — 2026-12-01
 
 **Le socle de sécurité** : trois hooks testés, CI et documentation. La génération de configuration arrive en v0.2.
