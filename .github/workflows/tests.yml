@@ -1,0 +1,52 @@
+name: tests
+
+# Lance les tests des hooks de sécurité à chaque push et pull request.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Syntaxe (JSON, Bash, ShellCheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: JSON valides
+        run: |
+          for f in hooks/hooks.json .claude/settings.json .claude-plugin/plugin.json registry/allowlist.json; do
+            python3 -m json.tool "$f" > /dev/null || { echo "JSON invalide : $f"; exit 1; }
+          done
+      - name: Syntaxe Bash
+        run: for f in hooks/*.sh hooks/lib/launcher.sh tests/run.sh; do bash -n "$f"; done
+      - name: ShellCheck
+        run: shellcheck -x -S warning hooks/*.sh hooks/lib/launcher.sh tests/run.sh
+
+  test:
+    name: Tests — ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, python: "3.8" }    # version minimale prise en charge
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
+          - { os: windows-latest, python: "3.13" }  # Git Bash, comme Claude Code sous Windows
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Tests des hooks
+        run: bash tests/run.sh -v
