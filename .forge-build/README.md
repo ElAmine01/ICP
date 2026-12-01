@@ -6,6 +6,8 @@ Certains fichiers Python du plugin sont écrits ici dans un format où **chaque 
 |---|---|
 | `forge_common.src` | `hooks/lib/forge_common.py` |
 | `test_build.src` | `tests/test_build.py` |
+| `model_router.src` | `hooks/lib/model_router.py` |
+| `test_model_router.src` | `tests/test_model_router.py` |
 
 ## Régénérer
 

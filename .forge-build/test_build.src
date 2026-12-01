@@ -21,6 +21,8 @@
 0|GENERATED = {
 1|"forge_common.src": "hooks/lib/forge_common.py",
 1|"test_build.src": "tests/test_build.py",
+1|"model_router.src": "hooks/lib/model_router.py",
+1|"test_model_router.src": "tests/test_model_router.py",
 0|}
 0|
 0|

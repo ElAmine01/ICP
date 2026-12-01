@@ -10,6 +10,7 @@ Prochaine version : **v0.2.0** (voir la feuille de route).
 
 ### Ajouté
 
+- Hook `model-router` (`hooks/model-router.sh`, logique dans `hooks/lib/model_router.py`, outil `Agent`/`Task`) : bloque le lancement d'un agent du plugin avec un autre modèle que celui fixé dans `agents/<nom>.md` (`inherit` compris), un type `project-forge:…` inconnu, et depuis un sous-agent du plugin tout lancement autre que `analyst` → `explorer`. Tests : `tests/test_model_router.py` (cas autorisés, bloqués, contournements par la casse, échec fermé, bout en bout) et vérification de la table des agents contre `VISION.md`, section 6.
 - `.forge-build/` versionné : sources à indentation explicite (`forge_common.src`, `test_build.src`), générateur `indent.py` et README. Le test `tests/test_build.py` échoue si un fichier généré ne correspond plus à sa source.
 
 ## [0.1.0] — 2026-12-01
