@@ -6,7 +6,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
-Objectif : **v0.1.0 — le socle de sécurité**, sur la branche `init/v0.1`.
+Prochaine version : **v0.2.0** (voir la feuille de route).
+
+## [0.1.0] — 2026-12-01
+
+**Le socle de sécurité** : trois hooks testés, CI et documentation. La génération de configuration arrive en v0.2.
 
 ### Ajouté
 
@@ -41,20 +45,10 @@ Objectif : **v0.1.0 — le socle de sécurité**, sur la branche `init/v0.1`.
 - `SECURITY.md` décrit précisément ce que bloque chaque hook et ses limites (interpréteurs, recherches récursives, variables d'environnement, écritures faites par un programme, modèles `.env.*`).
 - CI : `actions/checkout` et `actions/setup-python` passent en v7 (fin de Node 20).
 
-### À faire avant la publication de 0.1.0
-
-- [x] Scripts `hooks/block-destructive.sh`, `hooks/protect-secrets.sh`, `hooks/confine-to-project.sh`.
-- [x] Tests automatiques des hooks dans `tests/` (cas bloqués, cas autorisés, contournements).
-- [x] Workflow GitHub Actions dans `.github/workflows/` (à confirmer au premier push).
-- [x] `LICENSE` (MIT), `.gitignore` (dont `.claude/forge-quarantine/` et `.claude/settings.local.json`).
-- [x] Squelettes restants : `skills/interview/SKILL.md`, `skills/generate/SKILL.md`, `skills/audit/SKILL.md`.
-- [x] Initialisation du dépôt git et branche `init/v0.1`.
-- [x] `SECURITY.md` à jour : ce que les hooks protègent et leurs limites.
-- [ ] Essai réel du plugin dans Claude Code (blocage observé en session).
-
 ### Sécurité
 
 - Les trois scripts de hooks existent désormais : les hooks déclarés bloquent réellement (code 2). Python 3.8+ est requis ; s'il est absent, toute action contrôlée est bloquée.
+- Validation : tests automatiques sous Linux, macOS et Windows, scripts `.sh` compris. Un essai en session réelle de Claude Code reste à faire ; signalez tout écart comme une vulnérabilité (voir `SECURITY.md`).
 - Limites connues des hooks (heuristiques) : le code exécuté par un interpréteur (`python -c`, `node -e`, scripts) n'est pas analysé ; les alias git et les fonctions shell ne sont pas résolus ; un `grep -r` ou un `Grep` sur un dossier entier peut lire un `.env` sans le nommer ; l'affichage des variables d'environnement (`env`, `printenv`) n'est pas bloqué.
 - Limite connue : jusqu'au hook `model-router` (v0.2), le modèle fixé dans chaque agent peut être remplacé par l'orchestrateur, et un sous-agent qui a l'outil `Agent` peut lancer n'importe quel type d'agent.
 
@@ -65,4 +59,5 @@ Objectif : **v0.1.0 — le socle de sécurité**, sur la branche `init/v0.1`.
 - **0.4.0** — skill `research`, agents `scout` et `security`, liste blanche et catalogues choisis par l'utilisateur, scanner déterministe (ou intégration d'un scanner existant), quarantaine et adaptation.
 - **0.5.0** — `lessons.md`, journal des actions sensibles, commande `audit`.
 
-[Non publié]: https://github.com/ElAmine01/ICP/commits/init/v0.1
+[Non publié]: https://github.com/ElAmine01/ICP/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.1.0
