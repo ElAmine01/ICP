@@ -30,6 +30,7 @@ hooks/protect-secrets.sh     # bloque l'accès aux secrets
 hooks/confine-to-project.sh  # bloque les écritures hors du projet
 registry/allowlist.json      # v0.4 — sources externes autorisées (commit figé + empreinte)
 tests/  # tests automatiques des hooks
+.forge-build/  # sources à indentation explicite (N|code) + indent.py ; voir son README
 .github/workflows/           # CI : lance les tests à chaque push
 ```
 

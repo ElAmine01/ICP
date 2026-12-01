@@ -1,0 +1,45 @@
+# -*- coding: utf-8 -*-
+"""
+Vérifie que les fichiers générés depuis .forge-build/ correspondent à leur source.
+
+Si ce test échoue : modifier la source dans .forge-build/, puis régénérer avec
+  python .forge-build/indent.py <source> <fichier généré>
+(voir .forge-build/README.md).
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BUILD = os.path.join(ROOT, ".forge-build")
+
+# source dans .forge-build/ -> fichier généré (relatif à la racine du dépôt)
+GENERATED = {
+    "forge_common.src": "hooks/lib/forge_common.py",
+    "test_build.src": "tests/test_build.py",
+}
+
+
+class BuildTest(unittest.TestCase):
+    def test_generated_files_match_sources(self):
+        for source, target in GENERATED.items():
+            with self.subTest(source=source):
+                with tempfile.TemporaryDirectory() as tmp:
+                    output = os.path.join(tmp, "out.py")
+                    subprocess.run([sys.executable, os.path.join(BUILD, "indent.py"),
+                            os.path.join(BUILD, source), output],
+                        check=True, stdout=subprocess.DEVNULL)
+                    with open(output, "rb") as handle:
+                        expected = handle.read()
+                with open(os.path.join(ROOT, target), "rb") as handle:
+                    actual = handle.read()
+                self.assertTrue(actual == expected,
+                        "{} ne correspond plus à .forge-build/{} : régénérez-le.".format(target, source))
+
+
+if __name__ == "__main__":
+    unittest.main()
