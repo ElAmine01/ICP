@@ -603,7 +603,7 @@ class ConfigurationTest(unittest.TestCase):
             config = json.load(handle)
         commands = [hook["command"] for group in config["hooks"]["PreToolUse"]
                 for hook in group["hooks"]]
-        self.assertEqual(len(commands), 3)
+        self.assertEqual(len(commands), 4)
         for command in commands:
             self.assertIn(variable, command)
             script = command.split("/hooks/", 1)[1].rstrip('"')

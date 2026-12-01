@@ -1,0 +1,174 @@
+0|# -*- coding: utf-8 -*-
+0|"""
+0|Tests du hook model-router (Python standard, unittest).
+0|
+0|Lancement : bash tests/run.sh   (ou : python -m unittest discover -s tests -v)
+0|Les messages d'échec ne citent que l'étiquette du cas.
+0|"""
+0|from __future__ import annotations
+0|
+0|import json
+0|import os
+0|import shutil
+0|import subprocess
+0|import sys
+0|import tempfile
+0|import unittest
+0|
+0|ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+0|HOOKS = os.path.join(ROOT, "hooks")
+0|sys.path.insert(0, os.path.join(HOOKS, "lib"))
+0|sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+0|
+0|import forge_common as fc  # noqa: E402
+0|import model_router  # noqa: E402
+0|from test_hooks import find_bash  # noqa: E402
+0|
+0|BLOCK, ALLOW = fc.EXIT_BLOCK, fc.EXIT_ALLOW
+0|P = "project-forge:"
+0|
+0|# Répartition attendue : VISION.md, section 6.
+0|EXPECTED_MODELS = {"analyst": "sonnet", "explorer": "haiku", "generator": "sonnet",
+2|"reviewer": "sonnet", "scout": "haiku", "security": "opus"}
+0|
+0|
+0|def agent_event(subagent_type=None, model=None, caller=None, tool="Agent"):
+1|data = {"description": "test", "prompt": "test"}
+1|if subagent_type is not None:
+2|data["subagent_type"] = subagent_type
+1|if model is not None:
+2|data["model"] = model
+1|event = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": data,
+3|"cwd": ROOT, "session_id": "test"}
+1|if caller is not None:
+2|event["agent_id"] = "agent-123"
+2|event["agent_type"] = caller
+1|return event
+0|
+0|
+0|CASES = [
+1|# --- Depuis la conversation principale ---------------------------------------------------
+1|("principal-explorer-sans-modele", agent_event(P + "explorer"), ALLOW),
+1|("principal-explorer-son-modele", agent_event(P + "explorer", "haiku"), ALLOW),
+1|("principal-explorer-casse", agent_event(P + "explorer", "Haiku"), ALLOW),
+1|("principal-explorer-autre-modele", agent_event(P + "explorer", "opus"), BLOCK),
+1|("principal-explorer-inherit", agent_event(P + "explorer", "inherit"), BLOCK),
+1|("principal-security-sans-modele", agent_event(P + "security"), ALLOW),
+1|("principal-security-degrade", agent_event(P + "security", "haiku"), BLOCK),
+1|("principal-analyst-sonnet", agent_event(P + "analyst", "sonnet"), ALLOW),
+1|("principal-analyst-opus", agent_event(P + "analyst", "opus"), BLOCK),
+1|("principal-agent-inconnu", agent_event(P + "inconnu"), BLOCK),
+1|("principal-prefixe-casse", agent_event("Project-Forge:explorer"), ALLOW),
+1|("principal-prefixe-casse-opus", agent_event("Project-Forge:Explorer", "opus"), BLOCK),
+1|("principal-agent-utilisateur", agent_event("code-reviewer", "opus"), ALLOW),
+1|("principal-agent-integre", agent_event("Explore", "haiku"), ALLOW),
+1|("principal-sans-type", agent_event(None, "opus"), ALLOW),
+1|("principal-ancien-outil-task", agent_event(P + "explorer", "opus", tool="Task"), BLOCK),
+1|("principal-modele-vide", agent_event(P + "reviewer", ""), ALLOW),
+1|# --- Depuis analyst : seulement des explorer ---------------------------------------------
+1|("analyst-explorer", agent_event(P + "explorer", caller=P + "analyst"), ALLOW),
+1|("analyst-explorer-haiku", agent_event(P + "explorer", "haiku", caller=P + "analyst"), ALLOW),
+1|("analyst-explorer-opus", agent_event(P + "explorer", "opus", caller=P + "analyst"), BLOCK),
+1|("analyst-generator", agent_event(P + "generator", caller=P + "analyst"), BLOCK),
+1|("analyst-security", agent_event(P + "security", caller=P + "analyst"), BLOCK),
+1|("analyst-agent-integre", agent_event("general-purpose", caller=P + "analyst"), BLOCK),
+1|("analyst-sans-type", agent_event(None, caller=P + "analyst"), BLOCK),
+1|("analyst-nom-court", agent_event("explorer", caller=P + "analyst"), BLOCK),
+1|# --- Depuis les autres agents du plugin : aucun lancement -------------------------------
+1|("explorer-explorer", agent_event(P + "explorer", caller=P + "explorer"), BLOCK),
+1|("scout-security", agent_event(P + "security", caller=P + "scout"), BLOCK),
+1|("reviewer-utilisateur", agent_event("code-reviewer", caller=P + "reviewer"), BLOCK),
+1|# --- Depuis un agent de l'utilisateur : seules les règles 2 et 3 s'appliquent ----------
+1|("utilisateur-explorer", agent_event(P + "explorer", caller="code-reviewer"), ALLOW),
+1|("utilisateur-explorer-opus", agent_event(P + "explorer", "opus", caller="code-reviewer"), BLOCK),
+1|# --- agent_type sans agent_id : session --agent, pas un sous-agent ----------------------
+1|("session-agent-type-seul", dict(agent_event(P + "explorer"), agent_type=P + "scout"), ALLOW),
+1|# --- Autres outils : non concernés --------------------------------------------------------
+1|("autre-outil", {"tool_name": "Read", "tool_input": {"file_path": "x"}, "cwd": ROOT}, ALLOW),
+0|]
+0|
+0|
+0|class ModelRouterTest(unittest.TestCase):
+1|def test_cases(self):
+2|ctx = fc.Context(ROOT, cwd=ROOT)
+2|for label, event, expected in CASES:
+3|with self.subTest(cas=label):
+4|code, message = fc.evaluate_event(model_router.NAME, model_router.check, event, ctx)
+4|self.assertEqual(code, expected, "cas {} : code {}".format(label, code))
+4|if expected == BLOCK:
+5|self.assertTrue(message.startswith("[project-forge · model-router]"), label)
+1|
+1|def test_fail_closed(self):
+2|ctx = fc.Context(ROOT, cwd=ROOT)
+2|bad = [
+3|("sans-tool-input", {"tool_name": "Agent", "cwd": ROOT}),
+3|("type-non-texte", agent_event(3)),
+3|("modele-non-texte", agent_event(P + "explorer", 4)),
+2|]
+2|for label, event in bad:
+3|with self.subTest(cas=label):
+4|code, _ = fc.evaluate_event(model_router.NAME, model_router.check, event, ctx)
+4|self.assertEqual(code, BLOCK, label)
+2|for label, raw in (("vide", b""), ("pas-json", b"{oops")):
+3|with self.subTest(cas=label):
+4|code, _ = fc.evaluate(model_router.NAME, model_router.check, raw)
+4|self.assertEqual(code, BLOCK, label)
+1|
+1|def test_broken_plugin_blocks(self):
+2|"""Agents illisibles ou incomplets : tout lancement d'agent est bloqué."""
+2|with tempfile.TemporaryDirectory() as root:
+3|os.makedirs(os.path.join(root, "agents"))
+3|os.makedirs(os.path.join(root, ".claude-plugin"))
+3|with open(os.path.join(root, ".claude-plugin", "plugin.json"), "w") as handle:
+4|json.dump({"name": "project-forge"}, handle)
+3|with open(os.path.join(root, "agents", "x.md"), "w") as handle:
+4|handle.write("---\nname: x\n---\n")  # pas de modèle
+3|with self.assertRaises(fc.HookError):
+4|model_router.agent_models(root)
+0|
+0|
+0|class AgentTableTest(unittest.TestCase):
+1|"""Les fichiers agents/*.md respectent VISION.md, section 6 (le hook s'y fie)."""
+1|
+1|def test_models_match_vision(self):
+2|self.assertEqual(model_router.agent_models(), EXPECTED_MODELS)
+1|
+1|def test_plugin_name(self):
+2|self.assertEqual(model_router.plugin_name(), "project-forge")
+1|
+1|def test_only_analyst_has_agent_tool(self):
+2|folder = os.path.join(ROOT, "agents")
+2|for entry in sorted(os.listdir(folder)):
+3|meta = model_router.read_frontmatter(os.path.join(folder, entry))
+3|tools = [t.strip() for t in meta.get("tools", "").split(",")]
+3|denied = [t.strip() for t in meta.get("disallowedTools", "").split(",")]
+3|with self.subTest(agent=meta["name"]):
+4|if meta["name"] == "analyst":
+5|self.assertIn("Agent", tools)
+4|else:
+5|self.assertNotIn("Agent", tools)
+5|if meta["name"] != "reviewer":
+6|self.assertIn("Agent", denied)
+0|
+0|
+0|class ModelRouterEndToEndTest(unittest.TestCase):
+1|def test_script(self):
+2|bash = find_bash()
+2|if not bash:
+3|self.skipTest("bash introuvable")
+2|env = dict(os.environ, CLAUDE_PROJECT_DIR=ROOT)
+2|cases = [
+3|("autorise", agent_event(P + "explorer"), ALLOW),
+3|("bloque", agent_event(P + "explorer", "opus"), BLOCK),
+3|("bloque-appelant", agent_event(P + "generator", caller=P + "analyst"), BLOCK),
+2|]
+2|for label, event, expected in cases:
+3|with self.subTest(cas=label):
+4|result = subprocess.run([bash, os.path.join(HOOKS, "model-router.sh")],
+6|input=json.dumps(event).encode("utf-8"), stdout=subprocess.PIPE,
+6|stderr=subprocess.PIPE, env=env, timeout=60)
+4|self.assertEqual(result.returncode, expected, label)
+0|
+0|
+0|if __name__ == "__main__":
+1|unittest.main()
