@@ -1,0 +1,82 @@
+# Politique de sécurité — project-forge
+
+> **Statut : v0.1 (socle de sécurité) — non publiée, en cours de développement.**
+> Ce document dit clairement ce qui est protégé **et ce qui ne l'est pas**. Aucun système n'empêche totalement l'injection de prompt.
+
+## 1. Modèle de menace
+
+project-forge part du principe que Claude peut, à tout moment, recevoir une instruction malveillante ou se tromper, par exemple :
+
+- du texte piégé dans un fichier du dépôt, une issue, une dépendance, une page web ou un skill externe (**injection de prompt**) ;
+- une erreur de raisonnement qui le pousse à lancer une commande destructrice ;
+- une demande ambiguë interprétée trop largement.
+
+La défense ne repose donc **pas** sur la bonne volonté du modèle, mais sur des contrôles **déterministes** exécutés par Claude Code avant chaque action.
+
+## 2. Les quatre niveaux d'action
+
+| Niveau | Exemples | Traitement |
+|---|---|---|
+| **libre** | lire, chercher, lancer les tests | autorisé |
+| **réversible** | modifier des fichiers, commit local, créer une branche | autorisé ou `ask` selon `.claude/profile.md` |
+| **sensible** | installer une dépendance, accéder au réseau, ajouter un skill externe | `ask` (ou `deny`) — jamais autorisé d'office |
+| **irréversible** | `push --force`, suppression hors git, déploiement, base de production, paiements | `deny` **et** bloqué par un hook |
+
+## 3. Ce qui est protégé (v0.1)
+
+Trois hooks `PreToolUse` déclarés dans `hooks/hooks.json`. Ils lisent l'événement JSON sur stdin et **bloquent avec le code de sortie 2** (raison sur stderr). Une entrée illisible est bloquée (échec fermé).
+
+| Hook | Outils surveillés | Ce qu'il bloque |
+|---|---|---|
+| `block-destructive.sh` | `Bash` | `rm -rf` hors des dossiers temporaires, `git push --force` / `-f` / `--force-with-lease`, `git reset --hard`, `git clean -f…`, suppression de branches distantes (`git push --delete`, `git push origin :branche`)… Le message indique ce qui aurait été touché. |
+| `protect-secrets.sh` | `Read`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Grep`, `Bash` | Lecture et écriture de `.env*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.aws/credentials`, `credentials.json` et fichiers d'identifiants similaires. |
+| `confine-to-project.sh` | `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash` | Toute écriture dont le chemin résolu sort du dossier du projet (`$CLAUDE_PROJECT_DIR`), y compris via `..` ou liens symboliques. |
+
+Ces hooks sont couverts par des tests automatiques (`tests/`) : cas bloqués, cas autorisés et tentatives de contournement (guillemets, variables, chemins relatifs, `sudo`, commandes enchaînées par `;`, `&&`, `||`, `|`). Les tests tournent dans GitHub Actions à chaque push.
+
+En complément, les règles `deny` de `.claude/settings.json` doublent une partie de ces protections au niveau des permissions. Une décision de blocage d'un hook `PreToolUse` s'applique **quel que soit le mode de permission**, y compris `bypassPermissions`.
+
+**Principes appliqués aux composants des versions suivantes :**
+
+- **Moindre privilège** : `reviewer`, `explorer` (v0.2) et `security` (v0.4) n'ont que `Read`, `Grep`, `Glob`. `scout` (v0.4), seul agent autorisé à lire du contenu externe, n'a ni `Bash` ni outil d'écriture et ne renvoie qu'un résumé structuré. `generator` (v0.3) peut écrire mais n'a ni `Bash` ni réseau.
+- **Délégation contrôlée** (v0.2) : seul `analyst` reçoit l'outil `Agent`, pour lancer des `explorer`. Le hook `model-router` bloquera tout lancement d'un type d'agent non prévu, depuis un appelant non prévu, ou avec un autre modèle que celui fixé pour cet agent (voir [VISION.md](VISION.md), section 6).
+- **Catalogues choisis par l'utilisateur** : le skill `research` (v0.4) ne cherche que dans les catalogues que l'utilisateur a lui-même indiqués (`[skills.catalogues]` de `.claude/profile.md`). Claude n'en ajoute aucun de sa propre initiative.
+- **Défense en couches pour les skills externes** (v0.4) : découverte limitée aux métadonnées → accord de l'utilisateur → quarantaine au commit figé avec vérification SHA-256 → **scanner déterministe** → agent `security` → adaptation → `reviewer` → accord final. Chaque couche peut seulement **durcir** le verdict ; un blocage du scanner est définitif. Détails : [VISION.md](VISION.md), section 4.
+- **Provenance** : toute source externe doit figurer dans `registry/allowlist.json` avec un commit figé et une empreinte SHA-256 ; ce qui est installé est tracé dans `.claude/forge.lock.json` (empreinte de l'original et de la version adaptée).
+- **Mémoire protégée** : `.claude/lessons.md` n'est alimenté que par les corrections de l'utilisateur et les échecs constatés, jamais par du contenu externe.
+
+## 4. Ce qui n'est PAS protégé
+
+Soyons clairs sur les limites :
+
+1. **L'injection de prompt n'est pas résolue.** Les hooks limitent les *conséquences* d'une instruction malveillante, pas son influence sur le raisonnement de Claude. Une action jugée *réversible* (modifier un fichier, committer localement) peut toujours être détournée.
+2. **L'analyse des commandes Bash est heuristique.** Une commande peut être obscurcie de façons qu'aucun filtre textuel ne détecte complètement : encodage (`base64 -d | sh`), `eval`, construction dynamique de chaînes, script écrit puis exécuté, interpréteur tiers (`python -c`, `node -e`, `perl -e`), alias ou fonctions shell. Les tests couvrent les contournements connus, pas tous les contournements possibles.
+3. **Les règles `deny` Bash ne sont pas une frontière de sécurité.** Pour un isolement réel (système de fichiers, réseau), utilisez en plus le **sandbox** de Claude Code ou un conteneur.
+4. **Les serveurs MCP et outils tiers ne sont pas couverts** par les hooks de la v0.1 (matchers limités aux outils natifs listés ci-dessus).
+5. **Les actions hors de Claude Code ne sont pas contrôlées** : vos propres commandes, vos scripts CI, vos hooks git.
+6. **Un hook absent n'est pas un hook bloquant.** Si un script est supprimé, non exécutable, ou si `bash` est introuvable (par exemple sous Windows sans Git Bash ni WSL), le code de sortie n'est pas 2 et **l'action passe**. Vérifiez que `bash` est disponible.
+7. **L'utilisateur garde la main.** Un utilisateur peut désactiver le plugin, modifier les hooks ou ajouter des règles `allow` dans `.claude/settings.local.json`. project-forge protège contre les erreurs de Claude, pas contre une décision volontaire de l'utilisateur.
+8. **Les secrets déjà présents dans le contexte** (collés dans la conversation, affichés par une commande autorisée, présents dans un fichier au nom anodin) ne sont pas protégés par `protect-secrets.sh`, qui se fonde sur les noms et chemins de fichiers.
+9. **La liste blanche (v0.4) garantit la provenance, pas l'innocuité.** Un skill figé et vérifié peut contenir une erreur ou une instruction piégée ; il reste soumis aux vérifications et à l'accord de l'utilisateur.
+10. **Le choix des catalogues revient à l'utilisateur.** project-forge n'évalue pas la fiabilité d'un catalogue. La popularité (étoiles, installations) peut être gonflée et un nom connu peut être imité : elle ne sert qu'à départager deux candidats.
+11. **L'agent `security` peut être trompé.** C'est une IA qui lit un texte potentiellement hostile. Il complète le scanner déterministe, il ne le remplace pas, et il ne peut pas débloquer un verdict. « Rien de suspect détecté » ne prouve pas qu'un skill est sûr.
+12. **Le scanner détecte des motifs connus**, pas toutes les formes d'attaque (instructions formulées de façon anodine, attaques en plusieurs étapes réparties dans plusieurs fichiers).
+13. **Avant la v0.2, le modèle des sous-agents n'est pas garanti.** Le champ `model` d'un agent peut être remplacé par le modèle que l'orchestrateur indique au lancement, et un sous-agent qui a l'outil `Agent` peut lancer n'importe quel type d'agent. Ces deux points ne seront contrôlés qu'avec le hook `model-router`. Celui-ci **bloque** les lancements non conformes au lieu de les corriger, car la réécriture de la demande par un hook n'est pas fiable pour l'outil `Agent`. S'il ne peut pas identifier l'appelant, il ne contrôlera que le type d'agent et le modèle demandés.
+14. **Le modèle principal n'est pas contrôlé.** project-forge ne change pas le modèle choisi par l'utilisateur pour la conversation principale.
+
+## 5. Signaler une vulnérabilité
+
+- **Ne publiez pas** de détails exploitables dans une issue publique.
+- Utilisez le **signalement privé de vulnérabilité de GitHub** (onglet *Security* → *Report a vulnerability*) du dépôt, dès sa publication.
+- Indiquez : version, hook concerné, commande ou entrée qui contourne le contrôle, comportement attendu et observé.
+
+Un contournement de hook est traité comme une vulnérabilité : il sera corrigé **avec un test de non-régression** dans `tests/`.
+
+## 6. Versions prises en charge
+
+| Version | Prise en charge |
+|---|---|
+| 0.1.x (en développement) | ✅ correctifs de sécurité |
+| < 0.1 | ❌ |
+
+Historique des changements : [CHANGELOG.md](CHANGELOG.md). Principes du projet : [VISION.md](VISION.md).

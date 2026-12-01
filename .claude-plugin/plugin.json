@@ -1,0 +1,19 @@
+{
+  "name": "project-forge",
+  "version": "0.1.0",
+  "description": "Analyse un dépôt, interroge l'utilisateur sur ce qui manque, puis génère une configuration Claude Code sur mesure (CLAUDE.md, settings, rules, skills, hooks). v0.1 : socle de sécurité (hooks block-destructive, protect-secrets, confine-to-project).",
+  "author": {
+    "name": "project-forge contributors"
+  },
+  "homepage": "https://github.com/ElAmine01/ICP",
+  "repository": "https://github.com/ElAmine01/ICP",
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "plugin",
+    "configuration",
+    "security",
+    "hooks",
+    "onboarding"
+  ]
+}

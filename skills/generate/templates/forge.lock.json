@@ -1,0 +1,59 @@
+{
+  "$comment": "Modèle de .claude/forge.lock.json, généré dans le projet de l'utilisateur par project-forge (skill generate, v0.2+). Liste tout ce que le plugin a installé ou généré, avec sa provenance et son empreinte SHA-256, pour pouvoir vérifier, mettre à jour ou retirer chaque élément. 'catalogs' = catalogues de skills approuvés par l'utilisateur pour ce projet ([skills.catalogues] de .claude/profile.md). Valeurs de 'origin' : 'generated' (écrit à partir de l'analyse et de l'entretien), 'adapted' (réécrit à partir d'un skill externe ; 'upstreamSha256' = empreinte de l'original au commit figé, 'sha256' = empreinte de la version adaptée), 'external' (copié tel quel : réservé aux cas exceptionnels approuvés par l'utilisateur). Les entrées 'adapted' et 'external' doivent correspondre à une entrée de registry/allowlist.json (même id, repository, commit, et upstreamSha256 = sha256 de l'entrée). Les placeholders {{...}} sont remplacés à la génération ; les entrées ci-dessous sont des exemples de forme. Ce fichier est versionné et relu par l'agent reviewer. Aucun secret ne doit y figurer.",
+  "lockfileVersion": 1,
+  "generator": {
+    "name": "project-forge",
+    "version": "{{forge_version}}"
+  },
+  "generatedAt": "{{date_iso}}",
+  "profile": ".claude/profile.md",
+  "projectType": "{{projet.type}}",
+  "catalogs": [
+    {
+      "id": "{{catalog_id}}",
+      "url": "{{catalog_url}}",
+      "addedBy": "user",
+      "addedAt": "{{date_iso}}"
+    }
+  ],
+  "entries": [
+    {
+      "path": "CLAUDE.md",
+      "kind": "claude-md",
+      "origin": "generated",
+      "template": "skills/generate/templates/CLAUDE.md",
+      "sha256": "{{sha256}}",
+      "justification": {
+ "type": "analyse",
+        "ref": "{{fichier_source}}"
+      },
+      "installedAt": "{{date_iso}}"
+    },
+    {
+      "path": ".claude/skills/{{skill_name}}/SKILL.md",
+      "kind": "skill",
+      "origin": "adapted",
+      "source": {
+ "allowlistId": "{{allowlist_id}}",
+ "catalog": "{{catalog_id}}",
+ "repository": "{{repository_url}}",
+ "commit": "{{commit_sha_40}}",
+        "path": "{{chemin_dans_le_depot}}",
+        "license": "{{licence_spdx}}"
+      },
+      "upstreamSha256": "{{sha256_original}}",
+      "sha256": "{{sha256_version_adaptee}}",
+      "justification": {
+        "type": "entretien",
+        "ref": "[autonomie.skills_externes]"
+      },
+      "checks": {
+ "scanner": "{{OK}}",
+        "security": "{{RIEN DE SUSPECT DÉTECTÉ|SUSPECT}}",
+ "reviewer": "{{APPROUVÉ}}"
+      },
+      "approvedByUser": true,
+      "installedAt": "{{date_iso}}"
+    }
+  ]
+}

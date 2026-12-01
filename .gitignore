@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Claude Code : réglages locaux et quarantaine des skills externes (v0.4)
+.claude/settings.local.json
+.claude/forge-quarantine/
+
+# Secrets : ne jamais versionner (les modèles restent suivis)
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.dist
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+
+# Systèmes
+.DS_Store
+Thumbs.db
