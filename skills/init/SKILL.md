@@ -1,13 +1,14 @@
 ---
 name: init
-description: Configure Claude Code pour le projet courant. Analyse le dépôt, interroge l'utilisateur sur ce qui manque, propose un plan justifié, puis génère CLAUDE.md et .claude/ après validation. Disponible à partir de la v0.2 de project-forge.
+description: Configure Claude Code pour le projet courant. Analyse le dépôt, interroge l'utilisateur sur ce qui manque, propose un plan justifié, puis génère CLAUDE.md et .claude/settings.json après validation.
 disable-model-invocation: true
 allowed-tools: Read, Grep, Glob
 ---
 
 <!--
   Skill `init` du plugin project-forge — invoqué par l'utilisateur via /project-forge:init.
-  Statut : v0.1 — SQUELETTE. Le déroulé ci-dessous documente la v0.2 ; il n'est pas encore actif.
+  Statut : actif depuis la v0.2. Génère CLAUDE.md, .claude/settings.json, .claude/profile.md et
+  .claude/lessons.md. Règles, skills et agents sur mesure : v0.3. Skills externes : v0.4.
   disable-model-invocation: true → Claude ne lance jamais ce skill de lui-même (il génère des fichiers).
   allowed-tools ne pré-approuve que la lecture ; toute écriture passe par les permissions normales
   et par les hooks du plugin (hooks/hooks.json).
@@ -15,19 +16,12 @@ allowed-tools: Read, Grep, Glob
 
 # /project-forge:init
 
-## Statut actuel : v0.1 (non disponible)
+## Périmètre de la v0.2
 
-Ce skill n'est pas encore implémenté. **Si l'utilisateur l'invoque en v0.1 :**
+- Générés : `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md`, `.claude/lessons.md`.
+- Pas encore : `.claude/rules/`, `.claude/skills/`, `.claude/agents/`, `.claude/hooks/` (v0.3), skills externes (v0.4). Si l'analyse ou l'entretien en justifie un, le noter dans le rapport final comme « prévu en v0.3 », sans le générer.
 
-1. Ne crée, ne modifie et ne supprime aucun fichier.
-2. Réponds que la génération de configuration arrive en v0.2, et que la v0.1 fournit uniquement les hooks de sécurité (`block-destructive`, `protect-secrets`, `confine-to-project`).
-3. Renvoie vers `README.md` (état d'avancement) et arrête-toi là.
-
-Le reste de ce document décrit le comportement prévu, pour guider l'implémentation.
-
----
-
-## Rôle (v0.2+)
+## Rôle
 
 Orchestrer la configuration de Claude Code pour le projet de l'utilisateur, en cinq étapes strictement ordonnées :
 
@@ -47,7 +41,8 @@ Collecter des **constats vérifiables**, chacun avec sa source (chemin de fichie
 
 Répartition du travail (voir `VISION.md`, section 6) :
 - Déléguer l'analyse des fichiers à l'agent **`analyst`** (sonnet). Sur un gros dépôt ou un monorepo, il lance lui-même des agents **`explorer`** (haiku) en parallèle ; sur un petit dépôt, il travaille seul.
-- `analyst` n'a pas `Bash` : l'orchestrateur relève lui-même l'historique git (`git log`, `git branch`, en lecture seule) et transmet le résumé à `analyst`.
+- `analyst` n'a pas `Bash` : l'orchestrateur relève lui-même l'historique git, en lecture seule, et transmet le résumé à `analyst`. Commandes : `git rev-parse --is-inside-work-tree`, `git branch -a`, `git log --oneline -30`, `git ls-files | wc -l` (si le dossier n'est pas un dépôt git, le dire à `analyst`).
+- Lancer l'agent sous son nom complet, `project-forge:analyst`.
 - Ne **jamais** indiquer de modèle en lançant un agent du plugin : celui de l'agent s'applique. Le hook `model-router` bloque les écarts.
 
 Règles :
@@ -57,7 +52,7 @@ Règles :
 
 ## Étape 2 — Entretien
 
-Déléguer au skill `interview` (`skills/interview/SKILL.md`), qui s'appuie sur `skills/interview/questions.md`.
+Suivre le skill `interview` (`${CLAUDE_PLUGIN_ROOT}/skills/interview/SKILL.md`), qui s'appuie sur `${CLAUDE_PLUGIN_ROOT}/skills/interview/questions.md`.
 
 - Ne poser **que** les questions auxquelles l'analyse n'a pas répondu.
 - Les réponses sont enregistrées dans `.claude/profile.md`, au format du modèle `skills/generate/templates/profile.md`, avec les mêmes identifiants de questions.
@@ -86,7 +81,7 @@ Règles du plan :
 
 ## Étape 5 — Génération
 
-Déléguer au skill `generate` (`skills/generate/SKILL.md`), puis :
+Suivre le skill `generate` (`${CLAUDE_PLUGIN_ROOT}/skills/generate/SKILL.md`), puis :
 
 1. Faire relire le résultat par l'agent `reviewer` (`agents/reviewer.md`).
 2. Si le verdict est **REFUSÉ** ou **À CORRIGER** : corriger, puis relancer la relecture.

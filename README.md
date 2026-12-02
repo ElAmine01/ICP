@@ -29,21 +29,30 @@ Objectif : un Claude aussi autonome que possible, **sans jamais sacrifier la sé
 - **Une mémoire protégée.** Les leçons ne viennent que de l'utilisateur et des échecs constatés.
 - **L'honnêteté.** Aucun système n'empêche totalement l'injection de prompt : voir [SECURITY.md](SECURITY.md).
 
-## Ce que contient la v0.1
+## Ce que contient le plugin
 
-Trois hooks `PreToolUse`, déclarés dans `hooks/hooks.json` :
+### Hooks de sécurité (v0.1, et `model-router` en v0.2)
+
+Quatre hooks `PreToolUse`, déclarés dans `hooks/hooks.json` :
 
 | Hook | Bloque |
 |---|---|
-| `block-destructive.sh` | `rm -rf` hors des dossiers temporaires, `git push --force`, `git reset --hard`, `git clean -fd`, suppression de branches distantes… Le message explique ce qui aurait été touché. |
-| `protect-secrets.sh` | Lecture et écriture de `.env*`, des clés (`*.pem`, `id_rsa*`…) et des fichiers d'identifiants. |
+| `block-destructive.sh` | Suppressions récursives critiques, `sudo`, `git push --force` ou vers `main`, `git reset --hard`, `git clean -f`, formatage de disque, `curl … \| sh`… Le message explique ce qui aurait été touché. |
+| `protect-secrets.sh` | Tout accès à `.env*`, aux clés (`*.pem`, `id_rsa*`…) et aux fichiers d'identifiants. |
 | `confine-to-project.sh` | Toute écriture en dehors du dossier du projet. |
+| `model-router.sh` | Un agent du plugin lancé avec un autre modèle que le sien, ou une délégation non prévue. |
 
-Ils sont accompagnés de tests automatiques (cas bloqués, cas autorisés, tentatives de contournement) lancés par GitHub Actions à chaque push.
+Ils sont couverts par des tests automatiques (cas bloqués, autorisés, contournements) lancés par GitHub Actions à chaque push. Détails et limites : [SECURITY.md](SECURITY.md).
 
-Un agent `reviewer` (sonnet, lecture seule : `Read`, `Grep`, `Glob`) est fourni pour relire les configurations générées ; il sera utilisé par le skill `generate` à partir de la v0.2.
+### Configuration d'un projet (v0.2) — `/project-forge:init`
 
-Les autres agents (`analyst`, `explorer`, `generator`, `scout`, `security`) sont présents sous forme de squelettes : leur modèle et leurs outils sont déjà fixés, mais ils ne sont pas encore actifs. Voir [VISION.md](VISION.md), section 6.
+1. **Analyse** en lecture seule par l'agent `analyst` (sonnet), qui délègue l'inventaire des gros dépôts à des `explorer` (haiku).
+2. **Entretien** : seulement les questions auxquelles l'analyse n'a pas répondu.
+3. **Plan** justifié, ligne par ligne, avec la source de chaque élément.
+4. **Validation** explicite : rien n'est écrit avant.
+5. **Génération** de `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md` et `.claude/lessons.md`, puis relecture par l'agent `reviewer`.
+
+Les agents `generator`, `scout` et `security` et les skills `research` et `audit` restent des squelettes (v0.3 à v0.5). Voir [VISION.md](VISION.md), section 6.
 
 ## Installation
 
@@ -52,9 +61,11 @@ Prérequis : Claude Code récent, `bash` (Linux, macOS, ou Git Bash / WSL sous W
 ### Tester en local
 
 ```bash
-git clone <url-du-depot> project-forge
+git clone https://github.com/ElAmine01/ICP.git project-forge
 claude --plugin-dir ./project-forge
 ```
+
+Puis, dans le projet à configurer : `/project-forge:init`.
 
 ### Vérifier le manifeste
 
@@ -62,7 +73,7 @@ claude --plugin-dir ./project-forge
 claude plugin validate ./project-forge
 ```
 
-> L'URL du dépôt et la publication sur une marketplace seront ajoutées lors de la première version publique.
+> La publication sur une marketplace sera ajoutée lors de la première version publique.
 
 ### Lancer les tests des hooks
 
@@ -70,9 +81,9 @@ claude plugin validate ./project-forge
 bash tests/run.sh
 ```
 
-*(Le nom exact du script de test est donné dans `tests/` ; voir aussi `.github/workflows/`.)*
+## Ce que le plugin génère dans votre projet
 
-## Ce que le plugin générera dans votre projet (à partir de la v0.2)
+En v0.2 : `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md` et `.claude/lessons.md` (modèle vide). Les hooks de sécurité viennent du plugin activé. À partir de la v0.3 : règles, skills, agents et hooks sur mesure, et `forge.lock.json`.
 
 ```
 CLAUDE.md

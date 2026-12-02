@@ -8,6 +8,7 @@ Certains fichiers Python du plugin sont écrits ici dans un format où **chaque 
 | `test_build.src` | `tests/test_build.py` |
 | `model_router.src` | `hooks/lib/model_router.py` |
 | `test_model_router.src` | `tests/test_model_router.py` |
+| `test_components.src` | `tests/test_components.py` |
 
 ## Régénérer
 
