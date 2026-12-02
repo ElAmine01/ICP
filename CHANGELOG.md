@@ -22,6 +22,11 @@ Prochaine version : **v0.2.0** (voir la feuille de route).
 ### Modifié
 
 - `reviewer` : en v0.2, l'absence des hooks dans le `settings.json` du projet est normale (ils viennent du plugin) ; désactiver le plugin est bloquant.
+- `plugin.json` passe en version `0.2.0` : les fichiers générés indiquent la version du plugin qui les a produits (`{{forge_version}}`), qui doit être celle de la v0.2.
+
+### Corrigé
+
+- `protect-secrets` : `echo .env >> .gitignore` (et `printf`, `Write-Output`, `Write-Host`) n'est plus bloqué, car ces commandes affichent du texte sans ouvrir de fichier. Le blocage reste actif quand ce texte devient un argument (`cat $(echo .env)`, `echo .env | xargs cat`) et pour toute redirection vers un fichier sensible (`echo x > .env`). Faux positif trouvé lors d'une simulation de `/project-forge:init` sur un projet de démonstration.
 
 ## [0.1.0] — 2026-12-01
 
