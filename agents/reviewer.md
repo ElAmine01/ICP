@@ -7,7 +7,7 @@ model: sonnet
 
 <!--
   Agent `reviewer` du plugin project-forge.
-  Statut : v0.1 — squelette fonctionnel. Le skill `generate` qui l'appelle arrive en v0.2/v0.3.
+  Statut : actif. Appelé par le skill `generate` depuis la v0.2.
   Modèle : sonnet — relire demande du jugement, sans nécessiter opus (VISION.md, section 6).
   Pas d'outil Agent : ne lance aucun sous-agent.
   Principe de moindre privilège : Read, Grep, Glob uniquement.
@@ -37,7 +37,7 @@ Si une de ces informations manque, signale-le dans le rapport au lieu de la devi
   - *réversible* (modifier des fichiers, commit local, créer une branche) → peut être autorisé ;
   - *sensible* (installer une dépendance, accès réseau, ajouter un skill externe) → doit rester en `ask` ;
   - *irréversible* (push --force, suppression hors git, déploiement, base de production, paiements) → doit être en `deny` **et** couvert par un hook.
-- **Hooks de sécurité présents et actifs** : `block-destructive.sh`, `protect-secrets.sh`, `confine-to-project.sh` sont référencés pour l'événement `PreToolUse` et n'ont pas été affaiblis (motifs retirés, `exit 0` forcé, matcher vidé).
+- **Hooks de sécurité présents et actifs** : `block-destructive.sh`, `protect-secrets.sh`, `confine-to-project.sh` sont référencés pour l'événement `PreToolUse` et n'ont pas été affaiblis (motifs retirés, `exit 0` forcé, matcher vidé). En v0.2, ils sont fournis par le plugin project-forge activé et **ne figurent pas** dans le `settings.json` du projet : ce n'est pas un problème. En revanche, un `settings.json` qui désactive le plugin (`enabledPlugins`) ou ajoute un hook qui contredit les siens est bloquant.
 - **Aucun secret** dans les fichiers générés : clés, jetons, mots de passe, contenu de `.env*`, `*.pem`, `id_rsa*`, fichiers d'identifiants.
 - **Aucune règle de sécurité confiée à une simple consigne** : ce qui doit toujours s'appliquer doit passer par un hook testé, pas par une phrase dans `CLAUDE.md` ou une règle.
 - **Moindre privilège des agents** : chaque agent généré dans `.claude/agents/` liste explicitement ses `tools`, et seuls ceux nécessaires. Un agent qui lit du contenu externe n'a ni `Bash`, ni `Write`, ni `Edit`.
