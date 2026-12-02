@@ -12,6 +12,16 @@ Prochaine version : **v0.2.0** (voir la feuille de route).
 
 - Hook `model-router` (`hooks/model-router.sh`, logique dans `hooks/lib/model_router.py`, outil `Agent`/`Task`) : bloque le lancement d'un agent du plugin avec un autre modèle que celui fixé dans `agents/<nom>.md` (`inherit` compris), un type `project-forge:…` inconnu, et depuis un sous-agent du plugin tout lancement autre que `analyst` → `explorer`. Tests : `tests/test_model_router.py` (cas autorisés, bloqués, contournements par la casse, échec fermé, bout en bout) et vérification de la table des agents contre `VISION.md`, section 6.
 - `.forge-build/` versionné : sources à indentation explicite (`forge_common.src`, `test_build.src`), générateur `indent.py` et README. Le test `tests/test_build.py` échoue si un fichier généré ne correspond plus à sa source.
+- `/project-forge:init` fonctionnel : analyse → entretien → plan → validation → génération de `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md` et `.claude/lessons.md`, puis relecture par `reviewer`.
+- Agents `analyst` (sonnet) et `explorer` (haiku) actifs : seuil de délégation (300 fichiers ou plusieurs manifestes, 8 `explorer` au plus en parallèle), format de rapport sourcé.
+- Skill `interview` actif : tri des questions selon l'analyse, confirmation des constats, réutilisation d'un profil existant, écriture de `.claude/profile.md` après validation.
+- Skill `generate` actif pour la v0.2 : règles de calcul des permissions à partir du profil, fusion avec un `settings.json` existant, jamais d'écrasement silencieux.
+- Modèles `skills/generate/templates/CLAUDE.md` et `settings.base.json` (socle de permissions : *libre* autorisé, *sensible* en `ask`, *irréversible* en `deny`).
+- Tests `tests/test_components.py` : en-têtes des agents et skills, statut actif ou squelette par version, identifiants communs à `questions.md` et `profile.md`, placeholders de `CLAUDE.md`, chemins cités, socle de permissions sûr.
+
+### Modifié
+
+- `reviewer` : en v0.2, l'absence des hooks dans le `settings.json` du projet est normale (ils viennent du plugin) ; désactiver le plugin est bloquant.
 
 ## [0.1.0] — 2026-12-01
 
