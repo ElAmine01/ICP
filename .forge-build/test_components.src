@@ -1,0 +1,149 @@
+0|# -*- coding: utf-8 -*-
+0|"""
+0|Cohérence des composants du plugin (agents, skills, modèles de génération).
+0|
+0|Ces fichiers sont des consignes pour Claude, pas du code : ces tests vérifient ce qui peut
+0|l'être mécaniquement (en-têtes, statut par version, identifiants partagés, chemins cités,
+0|permissions de base sûres). Leur comportement réel se vérifie en session de Claude Code.
+0|"""
+0|from __future__ import annotations
+0|
+0|import json
+0|import os
+0|import re
+0|import sys
+0|import unittest
+0|
+0|ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+0|sys.path.insert(0, os.path.join(ROOT, "hooks", "lib"))
+0|
+0|import model_router  # noqa: E402
+0|
+0|# Composants actifs en v0.2, et composants encore à l'état de squelette.
+0|ACTIVE = {"agents/analyst.md", "agents/explorer.md", "agents/reviewer.md",
+2|"skills/init/SKILL.md", "skills/interview/SKILL.md", "skills/generate/SKILL.md"}
+0|SKELETONS = {"agents/generator.md", "agents/scout.md", "agents/security.md",
+3|"skills/research/SKILL.md", "skills/audit/SKILL.md"}
+0|SKELETON_MARK = "Statut actuel : v0.1 (non disponible)"
+0|
+0|ID_RE = re.compile(r"^\|\s*\[([a-z_]+\.[a-z_]+)\]\s*\|", re.M)
+0|PLACEHOLDER_RE = re.compile(r"\{\{([a-z_.]+)\}\}")
+0|PLUGIN_PATH_RE = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]+)")
+0|# Valeurs calculées par `generate`, en plus des identifiants du profil.
+0|CLAUDE_MD_EXTRAS = {"nom_du_projet", "forge_version", "sensible.fichiers_liste"}
+0|
+0|
+0|def read(relative):
+1|with open(os.path.join(ROOT, relative), encoding="utf-8") as handle:
+2|return handle.read()
+0|
+0|
+0|def components():
+1|found = ["agents/" + n for n in os.listdir(os.path.join(ROOT, "agents")) if n.endswith(".md")]
+1|for name in os.listdir(os.path.join(ROOT, "skills")):
+2|if os.path.isfile(os.path.join(ROOT, "skills", name, "SKILL.md")):
+3|found.append("skills/{}/SKILL.md".format(name))
+1|return sorted(found)
+0|
+0|
+0|class ComponentTest(unittest.TestCase):
+1|def test_every_component_is_classified(self):
+2|self.assertEqual(set(components()), ACTIVE | SKELETONS)
+1|
+1|def test_frontmatter(self):
+2|for relative in components():
+3|with self.subTest(fichier=relative):
+4|meta = model_router.read_frontmatter(os.path.join(ROOT, relative))
+4|expected = os.path.basename(relative)[:-3] if relative.startswith("agents/") \
+6|else relative.split("/")[1]
+4|self.assertEqual(meta.get("name"), expected)
+4|self.assertTrue(meta.get("description"), "description absente")
+4|if relative.startswith("agents/"):
+5|self.assertTrue(meta.get("tools"), "tools absent (moindre privilège)")
+5|self.assertNotEqual(meta.get("model", "").lower(), "inherit")
+1|
+1|def test_status_matches_version(self):
+2|for relative in sorted(ACTIVE):
+3|with self.subTest(actif=relative):
+4|text = read(relative)
+4|self.assertNotIn(SKELETON_MARK, text)
+4|self.assertNotIn("SQUELETTE", text)
+2|for relative in sorted(SKELETONS):
+3|with self.subTest(squelette=relative):
+4|self.assertIn(SKELETON_MARK, read(relative))
+1|
+1|def test_side_effect_skills_are_user_only(self):
+2|"""init et audit écrivent des fichiers : seul l'utilisateur peut les lancer."""
+2|for relative in ("skills/init/SKILL.md", "skills/audit/SKILL.md"):
+3|with self.subTest(fichier=relative):
+4|meta = model_router.read_frontmatter(os.path.join(ROOT, relative))
+4|self.assertEqual(meta.get("disable-model-invocation"), "true")
+1|
+1|def test_skills_only_preapprove_reading(self):
+2|for relative in components():
+3|if relative.startswith("skills/"):
+4|with self.subTest(fichier=relative):
+5|meta = model_router.read_frontmatter(os.path.join(ROOT, relative))
+5|tools = {t.strip() for t in meta.get("allowed-tools", "").split(",") if t.strip()}
+5|self.assertTrue(tools <= {"Read", "Grep", "Glob"}, sorted(tools))
+1|
+1|def test_plugin_paths_exist(self):
+2|for relative in components():
+3|for path in PLUGIN_PATH_RE.findall(read(relative)):
+4|with self.subTest(fichier=relative, chemin=path):
+5|self.assertTrue(os.path.exists(os.path.join(ROOT, path.rstrip("."))), path)
+0|
+0|
+0|class InterviewProfileTest(unittest.TestCase):
+1|def test_same_identifiers(self):
+2|questions = ID_RE.findall(read("skills/interview/questions.md"))
+2|profile = ID_RE.findall(read("skills/generate/templates/profile.md"))
+2|self.assertEqual(len(questions), len(set(questions)), "identifiant en double")
+2|self.assertEqual(set(questions), set(profile))
+1|
+1|def test_claude_md_placeholders_are_known(self):
+2|profile = set(ID_RE.findall(read("skills/generate/templates/profile.md")))
+2|used = set(PLACEHOLDER_RE.findall(read("skills/generate/templates/CLAUDE.md")))
+2|self.assertTrue(used, "aucun placeholder trouvé")
+2|self.assertEqual(sorted(used - profile - CLAUDE_MD_EXTRAS), [])
+1|
+1|def test_generate_templates_exist(self):
+2|text = read("skills/generate/SKILL.md")
+2|for name in re.findall(r"templates/([\w.]+\.(?:md|json))", text):
+3|with self.subTest(modele=name):
+4|self.assertTrue(os.path.isfile(os.path.join(ROOT, "skills/generate/templates", name)))
+0|
+0|
+0|class BaseSettingsTest(unittest.TestCase):
+1|"""Le socle de permissions que `generate` écrit dans chaque projet."""
+1|
+1|@classmethod
+1|def setUpClass(cls):
+2|cls.perms = json.loads(read("skills/generate/templates/settings.base.json"))["permissions"]
+1|
+1|def test_irreversible_actions_denied(self):
+2|for rule in ("Bash(sudo *)", "Bash(git push --force*)", "Bash(git push -f*)",
+4|"Bash(git reset --hard*)", "Bash(git clean *)", "Read(.env)", "Read(**/*.pem)"):
+3|with self.subTest(regle=rule):
+4|self.assertIn(rule, self.perms["deny"])
+1|
+1|def test_sensitive_actions_not_allowed(self):
+2|sensitive = ("git push", "WebFetch", "WebSearch", "curl", "wget", "install", "rm -rf", "Edit",
+4|"Write", "git commit")
+2|for rule in self.perms["allow"]:
+3|with self.subTest(regle=rule):
+4|self.assertFalse(any(word in rule for word in sensitive), rule)
+1|
+1|def test_no_rule_in_two_lists(self):
+2|lists = [set(self.perms[k]) for k in ("allow", "ask", "deny")]
+2|self.assertFalse(lists[0] & lists[1] or lists[0] & lists[2] or lists[1] & lists[2])
+1|
+1|def test_same_deny_as_plugin_dev_settings(self):
+2|"""Le socle n'est pas plus faible que les réglages du dépôt du plugin lui-même."""
+2|dev = json.loads(read(".claude/settings.json"))["permissions"]["deny"]
+2|kept = [r for r in dev if "origin main" not in r and "HEAD:main" not in r]
+2|self.assertEqual(sorted(set(kept) - set(self.perms["deny"])), [])
+0|
+0|
+0|if __name__ == "__main__":
+1|unittest.main()
