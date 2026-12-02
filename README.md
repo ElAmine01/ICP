@@ -3,7 +3,7 @@
 > Une configuration Claude Code sur mesure, justifiée et sûre, pour chaque projet.
 > *(nom provisoire)*
 
-**Statut : v0.1.0 publiée — socle de sécurité (trois hooks testés). Pas encore utilisable pour générer une configuration (v0.2).**
+**Statut : v0.2.0 publiée — `/project-forge:init` génère `CLAUDE.md` et `.claude/settings.json` ; quatre hooks de sécurité testés. Règles, skills et agents sur mesure : v0.3.**
 
 ## Pourquoi
 
@@ -135,8 +135,8 @@ project-forge/
 | Version | Contenu | Statut |
 |---|---|---|
 | **v0.1** | Hooks de sécurité, tests, CI, documentation de base | ✅ publiée (0.1.0) |
-| **v0.2** | Skills `init` et `interview`, agents `analyst` et `explorer`, hook `model-router`, génération de `CLAUDE.md` et `settings.json` | 🚧 prochaine |
-| v0.3 | Agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche) | à venir |
+| **v0.2** | Skills `init` et `interview`, agents `analyst` et `explorer`, hook `model-router`, génération de `CLAUDE.md` et `settings.json` | ✅ publiée (0.2.0) |
+| **v0.3** | Agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche) | 🚧 prochaine |
 | v0.4 | Skill `research`, agents `scout` et `security`, catalogues choisis par l'utilisateur, scanner, adaptation | à venir |
 | v0.5 | `lessons.md`, journal des actions sensibles, commande `audit` | à venir |
 

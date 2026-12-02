@@ -6,7 +6,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
-Prochaine version : **v0.2.0** (voir la feuille de route).
+Prochaine version : **v0.3.0** (voir la feuille de route).
+
+## [0.2.0] — 2026-12-02
+
+**La configuration d'un projet** : `/project-forge:init` analyse le dépôt, pose les questions utiles, propose un plan justifié puis génère `CLAUDE.md` et `.claude/settings.json` après validation. Quatrième hook : `model-router`.
 
 ### Ajouté
 
@@ -27,6 +31,11 @@ Prochaine version : **v0.2.0** (voir la feuille de route).
 ### Corrigé
 
 - `protect-secrets` : `echo .env >> .gitignore` (et `printf`, `Write-Output`, `Write-Host`) n'est plus bloqué, car ces commandes affichent du texte sans ouvrir de fichier. Le blocage reste actif quand ce texte devient un argument (`cat $(echo .env)`, `echo .env | xargs cat`) et pour toute redirection vers un fichier sensible (`echo x > .env`). Faux positif trouvé lors d'une simulation de `/project-forge:init` sur un projet de démonstration.
+
+### Sécurité
+
+- Validation de la v0.2 : 36 tests automatiques sous Linux, macOS et Windows, plus une simulation sur un projet de démonstration (API Node/Express avec un `.env` et une injection dans le README). Les vrais scripts des hooks ont reçu les événements de Claude Code pour 25 situations, toutes conformes, dont chaque étape de `/project-forge:init` et les tentatives de contournement par les agents. Le déroulé de `init` a été joué en suivant les consignes du plugin, et la configuration produite a été vérifiée mécaniquement. Un essai dans une vraie session de Claude Code reste à faire : le comportement réel de Claude face aux consignes, notamment à une injection dans le dépôt, n'est pas prouvé par cette simulation.
+- Limites du hook `model-router` : voir `SECURITY.md`, point 13.
 
 ## [0.1.0] — 2026-12-01
 
@@ -74,10 +83,10 @@ Prochaine version : **v0.2.0** (voir la feuille de route).
 
 ## Feuille de route
 
-- **0.2.0** — skills `init` et `interview`, agents `analyst` et `explorer`, hook `model-router` et ses tests, génération de `CLAUDE.md` et `settings.json`.
 - **0.3.0** — agent `generator`, génération de skills, de règles et d'agents sur mesure (modèle adapté à chaque tâche).
 - **0.4.0** — skill `research`, agents `scout` et `security`, liste blanche et catalogues choisis par l'utilisateur, scanner déterministe (ou intégration d'un scanner existant), quarantaine et adaptation.
 - **0.5.0** — `lessons.md`, journal des actions sensibles, commande `audit`.
 
-[Non publié]: https://github.com/ElAmine01/ICP/compare/v0.1.0...HEAD
+[Non publié]: https://github.com/ElAmine01/ICP/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.1.0
