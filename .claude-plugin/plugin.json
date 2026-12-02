@@ -1,7 +1,7 @@
 {
   "name": "project-forge",
-  "version": "0.1.0",
-  "description": "Analyse un dépôt, interroge l'utilisateur sur ce qui manque, puis génère une configuration Claude Code sur mesure (CLAUDE.md, settings, rules, skills, hooks). v0.1 : socle de sécurité (hooks block-destructive, protect-secrets, confine-to-project).",
+  "version": "0.2.0",
+  "description": "Analyse un dépôt, interroge l'utilisateur sur ce qui manque, puis génère une configuration Claude Code sur mesure (CLAUDE.md, settings, rules, skills, hooks). v0.2 : /project-forge:init génère CLAUDE.md et .claude/settings.json ; hooks block-destructive, protect-secrets, confine-to-project et model-router.",
   "author": {
     "name": "project-forge contributors"
   },
