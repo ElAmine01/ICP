@@ -174,14 +174,30 @@ def _token_problem(ctx: fc.Context, seg: fc.Segment, token: str) -> Optional[str
     return None
 
 
-def _segment_words(seg: fc.Segment) -> List[str]:
-    words = list(seg.argv) + [target for op, target in seg.redirects if not fc.is_fd_dup(op, target)]
+# Commandes qui affichent leurs arguments sans ouvrir de fichier : « echo .env >> .gitignore »
+# protège un secret, il ne le lit pas. Leurs arguments sont ignorés, SAUF si leur sortie devient
+# un argument d'une autre commande : « cat $(echo .env) », « echo .env | xargs cat ».
+# Les cibles de redirection restent toujours contrôlées (« echo x > .env »).
+TEXT_ONLY = frozenset({"echo", "printf", "write-output", "write-host"})
+
+
+def _segment_words(seg: fc.Segment, text_only: bool = False) -> List[str]:
+    targets = [target for op, target in seg.redirects if not fc.is_fd_dup(op, target)]
+    words = targets if text_only else list(seg.argv) + targets
     return [w for w in words if w and not fc.is_device(w)]
 
 
+def _is_text_only(segments: List[fc.Segment], index: int) -> bool:
+    seg = segments[index]
+    if seg.name not in TEXT_ONLY or seg.nested:
+        return False  # « $(echo .env) » : le texte devient un argument
+    following = segments[index + 1] if index + 1 < len(segments) else None
+    return not (following is not None and following.piped)  # « echo .env | xargs cat »
+
+
 def _shell_problem(ctx: fc.Context, segments: List[fc.Segment]) -> Optional[Tuple[fc.Segment, str]]:
-    for seg in segments:
-        for word in _segment_words(seg):
+    for index, seg in enumerate(segments):
+        for word in _segment_words(seg, _is_text_only(segments, index)):
             reason = _token_problem(ctx, seg, word)
             if reason:
                 return seg, reason
