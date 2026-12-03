@@ -355,6 +355,11 @@ def path_problem(ctx: fc.Context, path: str) -> Optional[str]:
         return "{} est hors du projet".format(path)
     if fc.is_within(path, os.path.join(ctx.project_dir, ".git")):
         return "{} est dans .git (réservé à git ; un hook git y serait exécuté)".format(path)
+    if fc.is_within(path, os.path.join(ctx.project_dir, ".claude", "hooks")):
+        # Les hooks de sécurité installés dans le projet ne doivent pas pouvoir être affaiblis
+        # par Claude : seul « forge_tool.py install-hooks » les écrit (copie exacte du plugin).
+        return ("{} est dans .claude/hooks (hooks de sécurité du projet ; pour les mettre à "
+"jour : forge_tool.py install-hooks)".format(path))
     return None
 
 
