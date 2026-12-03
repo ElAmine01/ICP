@@ -1,16 +1,17 @@
 ---
 name: generate
-description: Génère la configuration Claude Code validée par l'utilisateur à partir du plan, de l'analyse et de .claude/profile.md. En v0.2 : CLAUDE.md, .claude/settings.json et .claude/lessons.md. Utilisé uniquement par le skill init, étape 5, après validation explicite du plan.
+description: Génère la configuration Claude Code validée par l'utilisateur à partir du plan, de l'analyse et de .claude/profile.md — CLAUDE.md, .claude/settings.json, lessons.md, règles, skills et agents sur mesure, hooks dans le projet et forge.lock.json. Utilisé uniquement par le skill init, étape 5, après validation explicite du plan.
 allowed-tools: Read, Grep, Glob
 ---
 
 <!--
-  Skill `generate` du plugin project-forge — actif depuis la v0.2 (CLAUDE.md, settings.json,
-  lessons.md). Règles, skills et agents sur mesure, et délégation à l'agent `generator` : v0.3.
+  Skill `generate` du plugin project-forge — actif depuis la v0.2, complet depuis la v0.3.
   allowed-tools ne pré-approuve que la lecture : chaque écriture passe par les permissions
   normales et par les hooks du plugin.
   Modèles : ${CLAUDE_PLUGIN_ROOT}/skills/generate/templates/
-    CLAUDE.md, settings.base.json, profile.md, lessons.md, forge.lock.json (v0.3+).
+    CLAUDE.md, settings.base.json, profile.md, lessons.md, rule.md, skill.md, agent.md,
+    forge.lock.json (forme de référence ; le fichier réel est écrit par forge_tool.py).
+  Opérations déterministes : ${CLAUDE_PLUGIN_ROOT}/scripts/forge_tool.py (install-hooks, lock, check).
 -->
 
 # Génération (skill `generate`)
@@ -20,26 +21,38 @@ allowed-tools: Read, Grep, Glob
 - Un plan **validé explicitement** par l'utilisateur (étape 4 de `init`). Sans validation : ne rien générer.
 - `.claude/profile.md` écrit par le skill `interview`.
 
-## Ce qui est généré en v0.2
+## Ce qui est généré
 
-| Fichier | Modèle | Contenu |
+| Fichier | Qui l'écrit | Modèle / outil |
 |---|---|---|
-| `CLAUDE.md` | `templates/CLAUDE.md` | Commandes réelles, conventions, zones sensibles. |
-| `.claude/settings.json` | `templates/settings.base.json` + règles ci-dessous | Permissions selon les quatre niveaux et le profil. |
-| `.claude/lessons.md` | `templates/lessons.md` | Modèle vide ; seulement s'il n'existe pas. |
+| `CLAUDE.md` | toi (orchestrateur) | `templates/CLAUDE.md` |
+| `.claude/settings.json` | toi | `templates/settings.base.json` + règles ci-dessous |
+| `.claude/lessons.md` | toi, seulement s'il n'existe pas | `templates/lessons.md` |
+| `.claude/rules/<nom>.md` | agent `project-forge:generator` | `templates/rule.md` |
+| `.claude/skills/<nom>/SKILL.md` | agent `project-forge:generator` | `templates/skill.md` |
+| `.claude/agents/<nom>.md` | agent `project-forge:generator` | `templates/agent.md` |
+| `.claude/hooks/` | `forge_tool.py install-hooks` | copie exacte des hooks du plugin |
+| `.claude/forge.lock.json` | `forge_tool.py lock` | inventaire et empreintes SHA-256 |
 
-Rien d'autre en v0.2. Un élément du plan qui relève de la v0.3 (règle, skill, agent, hook) est listé dans le rapport comme « prévu en v0.3 », pas généré.
+Les skills externes (v0.4) ne sont pas générés ici.
 
 ## Déroulé
 
 1. Relire le plan validé et `.claude/profile.md` : générer **exactement** les lignes du plan.
-2. Construire chaque fichier en mémoire (règles ci-dessous).
-3. **Fichier existant** : ne jamais l'écraser en silence. Montrer les différences et demander l'accord, fichier par fichier.
+2. **Fichier existant** : ne jamais l'écraser en silence. Montrer les différences et demander l'accord, fichier par fichier.
    - `CLAUDE.md` existant : proposer de **compléter** (ajouter les sections manquantes) plutôt que de remplacer.
    - `.claude/settings.json` existant : **fusionner** (voir plus bas).
-4. Écrire les fichiers acceptés.
-5. Faire relire par l'agent `project-forge:reviewer` (sans préciser de modèle), en lui donnant la liste des fichiers écrits, le plan et `.claude/profile.md`. Corriger tant que le verdict est **À CORRIGER** ou **REFUSÉ**, puis relancer la relecture.
-6. Rendre à `init` la liste des fichiers écrits, le verdict du `reviewer` et les éléments « prévus en v0.3 ».
+3. Écrire `CLAUDE.md`, `.claude/settings.json` et `.claude/lessons.md` (règles ci-dessous).
+4. **Règles, skills, agents** : si le plan en contient, lancer l'agent `project-forge:generator` (sans préciser de modèle) avec seulement ces lignes du plan, le chemin de `.claude/profile.md`, le résumé de l'analyse et le chemin des modèles. Reprendre ses « Signalements » dans le rapport final.
+5. **Hooks dans le projet** : si le plan le prévoit (voir « Hooks de sécurité »), lancer :
+   ```
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/forge_tool.py" install-hooks --project "$CLAUDE_PROJECT_DIR"
+   ```
+   Sous Windows, si `python3` est introuvable : `python`, puis `py`.
+6. **Inventaire** : `forge_tool.py lock --project "$CLAUDE_PROJECT_DIR"`.
+7. **Contrôle mécanique** : `forge_tool.py check --project "$CLAUDE_PROJECT_DIR"`. Code 1 : corriger chaque `PROBLÈME`, relancer `lock` si un fichier a changé, puis `check`, jusqu'au code 0. Ne jamais corriger un problème en affaiblissant une règle ou un hook.
+8. Faire relire par l'agent `project-forge:reviewer` (sans préciser de modèle), en lui donnant la liste des fichiers écrits, le plan, `.claude/profile.md` et la sortie de `check`. Corriger tant que le verdict est **À CORRIGER** ou **REFUSÉ**, puis relancer `lock`, `check` et la relecture.
+9. Rendre à `init` la liste des fichiers écrits, la sortie de `check`, le verdict du `reviewer` et les signalements du `generator`.
 
 ## `CLAUDE.md`
 
@@ -72,9 +85,17 @@ Règles fixes, quelles que soient les réponses :
 
 - Les niveaux *libre* (lire, chercher, tester) sont toujours autorisés, et les règles `deny` de base ne sont jamais retirées.
 - Aucune action *sensible* ne va dans `allow` ; aucune action *irréversible* ailleurs que dans `deny`.
-- `[autonomie.skills_externes]` n'a pas d'effet sur `settings.json` en v0.2.
+- `[autonomie.skills_externes]` n'a pas d'effet sur `settings.json` (v0.4).
+- `forge_tool.py` (install-hooks, lock, check) est lancé par toi, avec l'accord habituel de l'utilisateur ; ne pas l'ajouter dans `allow`.
 
-**Hooks de sécurité.** En v0.2, ils sont fournis par le plugin project-forge lui-même (son `hooks/hooks.json`), actifs tant que le plugin est activé ; ils ne sont pas recopiés dans `settings.json`. Le dire dans le rapport final, en rappelant que désactiver le plugin désactive les hooks. La copie des hooks dans `.claude/hooks/` du projet arrive en v0.3.
+**Hooks de sécurité.** Deux options, à présenter dans le plan :
+
+| Option | Effet | Quand la proposer |
+|---|---|---|
+| **Plugin seul** (défaut) | Les hooks viennent du plugin activé ; rien n'est copié. | Personne seule qui utilise toujours le plugin. |
+| **Hooks dans le projet** | `install-hooks` copie `block-destructive`, `protect-secrets` et `confine-to-project` dans `.claude/hooks/` et les déclare dans `.claude/settings.json`. Ils sont versionnés : ils protègent toute personne qui clone le dépôt, même sans le plugin. | Équipe, contributeurs externes (`[projet.equipe]`), projet en production. |
+
+Avec les deux (plugin activé et hooks copiés), chaque action est contrôlée deux fois par les mêmes règles : c'est sans danger. `model-router` n'est jamais copié : il ne concerne que les agents du plugin. Les hooks copiés sont protégés par `confine-to-project` : seul `install-hooks` peut les mettre à jour, jamais une écriture de Claude.
 
 **Fusion avec un `settings.json` existant.** Garder toutes les clés et règles de l'utilisateur ; ajouter les règles calculées ; si une règle de l'utilisateur contredit une règle fixe (par exemple `allow` sur `Bash(git push --force*)`), ne pas la supprimer d'office : la signaler et demander. Le JSON produit doit rester valide.
 
@@ -90,4 +111,6 @@ Règles fixes, quelles que soient les réponses :
 
 - Générer avant la validation du plan.
 - Modifier un `.claude/lessons.md` existant.
+- Écrire dans `.claude/hooks/` autrement que par `forge_tool.py install-hooks`.
+- Écrire `.claude/forge.lock.json` à la main.
 - Installer un skill externe (réservé au skill `research`, v0.4).
