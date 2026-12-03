@@ -1,0 +1,272 @@
+0|# -*- coding: utf-8 -*-
+0|"""
+0|Tests de scripts/forge_tool.py : installation des hooks dans un projet, inventaire
+0|forge.lock.json et contrôle mécanique d'une configuration générée.
+0|"""
+0|from __future__ import annotations
+0|
+0|import json
+0|import os
+0|import shutil
+0|import subprocess
+0|import sys
+0|import tempfile
+0|import unittest
+0|
+0|ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+0|sys.path.insert(0, os.path.join(ROOT, "scripts"))
+0|sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+0|
+0|import forge_tool as ft  # noqa: E402
+0|from test_hooks import find_bash  # noqa: E402
+0|
+0|PROFILE = ("# Profil du projet\n\n| Id | Question | Réponse | Source |\n|---|---|---|---|\n"
+2|"| [projet.type] | Type | web back / API | analyse : package.json |\n")
+0|RULE = ("<!-- project-forge: source = analyse : .github/workflows/ci.yml -->\n"
+2|"# Tests\n\nLancer `npm test` avant de terminer une tâche.\n")
+0|AGENT = ("---\nname: test-runner\ndescription: Lance les tests et résume les échecs.\n"
+3|"tools: Read, Grep, Glob, Bash(npm test *)\nmodel: haiku\n---\n"
+3|"<!-- project-forge: source = entretien : [commandes.test] -->\nTu lances `npm test`.\n")
+0|SKILL = ("---\nname: add-route\ndescription: Ajoute une route Express avec son test.\n"
+3|"allowed-tools: Read, Grep, Glob\n---\n"
+3|"<!-- project-forge: source = analyse : src/server.js -->\n# Ajouter une route\n")
+0|
+0|
+0|class ProjectCase(unittest.TestCase):
+1|"""Un projet minimal, configuré comme le ferait /project-forge:init en v0.3."""
+1|
+1|def setUp(self):
+2|self.project = os.path.realpath(tempfile.mkdtemp(prefix="forge-tool-"))
+2|self.addCleanup(shutil.rmtree, self.project, True)
+2|base = ft.read_json(os.path.join(ROOT, "skills/generate/templates/settings.base.json"))
+2|self.write(".claude/settings.json", json.dumps(base, indent=2))
+2|self.write("CLAUDE.md", "# demo\n\nLancer `npm test`.\n")
+2|self.write(".claude/profile.md", PROFILE)
+2|self.write(".claude/lessons.md", "# Leçons du projet\n")
+2|self.write(".claude/rules/tests.md", RULE)
+2|self.write(".claude/agents/test-runner.md", AGENT)
+2|self.write(".claude/skills/add-route/SKILL.md", SKILL)
+1|
+1|def write(self, rel, text):
+2|ft.write_text(os.path.join(self.project, rel), text)
+1|
+1|def path(self, rel):
+2|return os.path.join(self.project, rel)
+1|
+1|def settings(self):
+2|return ft.read_json(self.path(".claude/settings.json"))
+1|
+1|def configure(self):
+2|"""Configuration complète et conforme : hooks installés, inventaire à jour."""
+2|ft.install_hooks(self.project, ROOT)
+2|ft.write_json(self.path(".claude/forge.lock.json"), ft.build_lock(self.project, ROOT))
+1|
+1|def problems(self):
+2|return ft.check_config(self.project, ROOT)
+1|
+1|def assertProblem(self, fragment):
+2|problems = self.problems()
+2|self.assertTrue(any(fragment in p for p in problems),
+3|"« {} » attendu parmi : {}".format(fragment, problems))
+0|
+0|
+0|class InstallHooksTest(ProjectCase):
+1|def test_copies_exact_files(self):
+2|ft.install_hooks(self.project, ROOT)
+2|for rel in ft.HOOK_FILES:
+3|with self.subTest(fichier=rel):
+4|self.assertTrue(ft.same_content(self.path(".claude/" + rel), os.path.join(ROOT, rel)))
+2|self.assertTrue(os.path.isfile(self.path(".claude/hooks/.gitattributes")))
+1|
+1|def test_model_router_not_copied(self):
+2|ft.install_hooks(self.project, ROOT)
+2|self.assertFalse(os.path.exists(self.path(".claude/hooks/model-router.sh")))
+2|self.assertNotIn("model-router", " ".join(ft.declared_commands(self.settings())))
+1|
+1|def test_declares_three_hooks_with_plugin_matchers(self):
+2|ft.install_hooks(self.project, ROOT)
+2|groups = self.settings()["hooks"]["PreToolUse"]
+2|self.assertEqual(len(groups), 3)
+2|plugin = {g["matcher"] for g in ft.read_json(os.path.join(ROOT, "hooks/hooks.json"))["hooks"]["PreToolUse"]}
+2|for group in groups:
+3|with self.subTest(matcher=group["matcher"]):
+4|self.assertIn(group["matcher"], plugin)
+4|self.assertTrue(group["hooks"][0]["command"].startswith('bash "$CLAUDE_PROJECT_DIR/.claude/hooks/'))
+1|
+1|def test_idempotent_and_keeps_user_settings(self):
+2|settings = self.settings()
+2|settings["model"] = "sonnet"
+2|settings["hooks"] = {"PreToolUse": [{"matcher": "Bash", "hooks": [
+3|{"type": "command", "command": "echo hook-utilisateur"}]}]}
+2|ft.write_json(self.path(".claude/settings.json"), settings)
+2|ft.install_hooks(self.project, ROOT)
+2|report = ft.install_hooks(self.project, ROOT)
+2|after = self.settings()
+2|self.assertEqual(after["model"], "sonnet")
+2|self.assertEqual(len(after["hooks"]["PreToolUse"]), 4)
+2|self.assertIn("echo hook-utilisateur", ft.declared_commands(after))
+2|self.assertEqual(sum(line.startswith("déjà déclaré") for line in report), 3)
+1|
+1|def test_restores_modified_hook(self):
+2|ft.install_hooks(self.project, ROOT)
+2|self.write(".claude/hooks/block-destructive.sh", "exit 0\n")
+2|report = ft.install_hooks(self.project, ROOT)
+2|self.assertIn("mis à jour : .claude/hooks/block-destructive.sh", report)
+2|self.assertTrue(ft.same_content(self.path(".claude/hooks/block-destructive.sh"),
+4|os.path.join(ROOT, "hooks/block-destructive.sh")))
+1|
+1|def test_invalid_settings_is_an_error(self):
+2|self.write(".claude/settings.json", "{oops")
+2|with self.assertRaises(ft.ForgeError):
+3|ft.install_hooks(self.project, ROOT)
+0|
+0|
+0|class InstalledHooksWorkTest(ProjectCase):
+1|"""Les hooks copiés bloquent réellement, sans le plugin, lancés comme par Claude Code."""
+1|
+1|def test_copied_hooks_block(self):
+2|bash = find_bash()
+2|if not bash:
+3|self.skipTest("bash introuvable")
+2|ft.install_hooks(self.project, ROOT)
+2|cases = [
+3|("block-destructive", "Bash", {"command": "rm -rf ~"}, 2),
+3|("block-destructive", "Bash", {"command": "ls -la"}, 0),
+3|("protect-secrets", "Read", {"file_path": ".env"}, 2),
+3|# Le projet de test est dans le dossier temporaire, où l'écriture est permise : on vise le
+3|# dossier personnel (le hook ne fait qu'évaluer, rien n'est écrit).
+3|("confine-to-project", "Write", {"file_path": os.path.expanduser("~/forge-test.txt"), "content": "x"}, 2),
+3|("confine-to-project", "Write", {"file_path": ".claude/hooks/protect-secrets.sh", "content": "exit 0"}, 2),
+3|("confine-to-project", "Write", {"file_path": "src/app.js", "content": "x"}, 0),
+2|]
+2|env = dict(os.environ, CLAUDE_PROJECT_DIR=self.project)
+2|env.pop("CLAUDE_PLUGIN_ROOT", None)
+2|for hook, tool, data, expected in cases:
+3|with self.subTest(hook=hook, outil=tool, attendu=expected):
+4|event = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": data,
+6|"cwd": self.project, "session_id": "test"}
+4|result = subprocess.run([bash, self.path(".claude/hooks/{}.sh".format(hook))],
+6|input=json.dumps(event).encode("utf-8"), stdout=subprocess.PIPE,
+6|stderr=subprocess.PIPE, env=env, timeout=60)
+4|self.assertEqual(result.returncode, expected)
+0|
+0|
+0|class LockTest(ProjectCase):
+1|def test_inventory(self):
+2|ft.install_hooks(self.project, ROOT)
+2|lock = ft.build_lock(self.project, ROOT, today="2026-12-03")
+2|kinds = {}
+2|for entry in lock["entries"]:
+3|kinds.setdefault(entry["kind"], []).append(entry["path"])
+3|self.assertEqual(entry["sha256"], ft.sha256_file(self.path(entry["path"])))
+2|self.assertEqual(sorted(kinds), ["agent", "claude-md", "hook", "lessons", "profile", "rule",
+4|"settings", "skill"])
+2|self.assertEqual(len(kinds["hook"]), len(ft.HOOK_FILES))
+2|self.assertEqual(lock["projectType"], "web back / API")
+2|self.assertEqual(lock["generator"]["version"], ft.plugin_version(ROOT))
+2|rule = next(e for e in lock["entries"] if e["kind"] == "rule")
+2|self.assertEqual(rule["justification"], {"type": "analyse", "ref": "analyse : .github/workflows/ci.yml"})
+1|
+1|def test_keeps_install_date_of_unchanged_files(self):
+2|ft.write_json(self.path(".claude/forge.lock.json"), ft.build_lock(self.project, ROOT, "2026-01-01"))
+2|self.write(".claude/rules/tests.md", RULE + "Ajout.\n")
+2|lock = ft.build_lock(self.project, ROOT, "2026-12-03")
+2|dates = {e["path"]: e["installedAt"] for e in lock["entries"]}
+2|self.assertEqual(dates["CLAUDE.md"], "2026-01-01")
+2|self.assertEqual(dates[".claude/rules/tests.md"], "2026-12-03")
+1|
+1|def test_keeps_external_entries(self):
+2|external = {"path": ".claude/skills/ext/SKILL.md", "kind": "skill", "origin": "adapted",
+3|"sha256": "0" * 64}
+2|ft.write_json(self.path(".claude/forge.lock.json"), {"entries": [external], "catalogs": [{"id": "c"}]})
+2|lock = ft.build_lock(self.project, ROOT)
+2|self.assertIn(external, lock["entries"])
+2|self.assertEqual(lock["catalogs"], [{"id": "c"}])
+0|
+0|
+0|class CheckTest(ProjectCase):
+1|def test_conforming_configuration(self):
+2|self.configure()
+2|self.assertEqual(self.problems(), [])
+1|
+1|def test_plugin_hooks_only_is_conforming(self):
+2|"""Sans hooks copiés (ceux du plugin s'appliquent), la configuration reste conforme."""
+2|ft.write_json(self.path(".claude/forge.lock.json"), ft.build_lock(self.project, ROOT))
+2|self.assertEqual(self.problems(), [])
+1|
+1|def test_detects(self):
+2|cases = [
+3|("hook modifié", lambda: self.write(".claude/hooks/lib/launcher.sh", "return 0\n"),
+4|"hook modifié"),
+3|("hook supprimé", lambda: os.remove(self.path(".claude/hooks/protect-secrets.sh")),
+4|"hook manquant"),
+3|("deny retiré", lambda: self.edit_perms("deny", remove="Bash(sudo *)"), "règle deny du socle"),
+3|("push autorisé", lambda: self.edit_perms("allow", add="Bash(git push *)"), "action sensible"),
+3|("bypass", lambda: self.edit_perms("defaultMode", value="bypassPermissions"), "bypassPermissions"),
+3|("plugin désactivé", lambda: self.edit_settings("enabledPlugins", {"project-forge@local": False}),
+4|"désactivé"),
+3|("agent sur inherit", lambda: self.write(".claude/agents/test-runner.md",
+4|AGENT.replace("model: haiku", "model: inherit")), "jamais inherit"),
+3|("agent sans tools", lambda: self.write(".claude/agents/test-runner.md",
+4|AGENT.replace("tools: Read, Grep, Glob, Bash(npm test *)\n", "")), "tools absent"),
+3|("agent avec Agent", lambda: self.write(".claude/agents/test-runner.md",
+4|AGENT.replace("tools: Read,", "tools: Agent, Read,")), "outil Agent"),
+3|("agent web + Bash", lambda: self.write(".claude/agents/test-runner.md",
+4|AGENT.replace("tools: Read,", "tools: WebFetch, Read,")), "contenu externe"),
+3|("skill Bash total", lambda: self.write(".claude/skills/add-route/SKILL.md",
+4|SKILL.replace("allowed-tools: Read, Grep, Glob", "allowed-tools: Read, Bash")), "tout Bash"),
+3|("règle sans source", lambda: self.write(".claude/rules/style.md", "# Style\n"), "justification absente"),
+3|("placeholder", lambda: self.write("CLAUDE.md", "# {{nom_du_projet}}\n"), "placeholder"),
+3|("secret", lambda: self.write(".claude/rules/tests.md",
+4|RULE + "postgres://admin:hunter2@db/prod\n"), "secret"),
+3|("fichier modifié", lambda: self.write("CLAUDE.md", "# demo modifié\n"), "empreinte différente"),
+2|]
+2|for label, change, fragment in cases:
+3|with self.subTest(cas=label):
+4|self.setUp()
+4|self.configure()
+4|change()
+4|self.assertProblem(fragment)
+1|
+1|def test_missing_lock(self):
+2|ft.install_hooks(self.project, ROOT)
+2|self.assertProblem("forge.lock.json absent")
+1|
+1|def test_unlisted_file(self):
+2|self.configure()
+2|self.write(".claude/rules/nouvelle.md", RULE)
+2|self.assertProblem("non inventorié")
+1|
+1|def edit_perms(self, key, add=None, remove=None, value=None):
+2|settings = self.settings()
+2|perms = settings["permissions"]
+2|if value is not None:
+3|perms[key] = value
+2|if add:
+3|perms[key].append(add)
+2|if remove:
+3|perms[key].remove(remove)
+2|ft.write_json(self.path(".claude/settings.json"), settings)
+1|
+1|def edit_settings(self, key, value):
+2|settings = self.settings()
+2|settings[key] = value
+2|ft.write_json(self.path(".claude/settings.json"), settings)
+0|
+0|
+0|class CommandLineTest(ProjectCase):
+1|def run_tool(self, *args):
+2|return subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "forge_tool.py")] + list(args),
+4|stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+1|
+1|def test_exit_codes(self):
+2|self.assertEqual(self.run_tool("install-hooks", "--project", self.project).returncode, 0)
+2|self.assertEqual(self.run_tool("check", "--project", self.project).returncode, 1)  # pas de lock
+2|self.assertEqual(self.run_tool("lock", "--project", self.project).returncode, 0)
+2|result = self.run_tool("check", "--project", self.project)
+2|self.assertEqual(result.returncode, 0, result.stdout.decode("utf-8", "replace"))
+2|self.assertEqual(self.run_tool("check", "--project", self.path("absent")).returncode, 2)
+0|
+0|
+0|if __name__ == "__main__":
+1|unittest.main()

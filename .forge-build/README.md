@@ -9,6 +9,8 @@ Certains fichiers Python du plugin sont écrits ici dans un format où **chaque 
 | `model_router.src` | `hooks/lib/model_router.py` |
 | `test_model_router.src` | `tests/test_model_router.py` |
 | `test_components.src` | `tests/test_components.py` |
+| `forge_tool.src` | `scripts/forge_tool.py` |
+| `test_forge_tool.src` | `tests/test_forge_tool.py` |
 
 ## Régénérer
 

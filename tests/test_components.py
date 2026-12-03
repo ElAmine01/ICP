@@ -19,10 +19,10 @@ sys.path.insert(0, os.path.join(ROOT, "hooks", "lib"))
 
 import model_router  # noqa: E402
 
-# Composants actifs en v0.2, et composants encore à l'état de squelette.
-ACTIVE = {"agents/analyst.md", "agents/explorer.md", "agents/reviewer.md",
+# Composants actifs en v0.3, et composants encore à l'état de squelette.
+ACTIVE = {"agents/analyst.md", "agents/explorer.md", "agents/reviewer.md", "agents/generator.md",
         "skills/init/SKILL.md", "skills/interview/SKILL.md", "skills/generate/SKILL.md"}
-SKELETONS = {"agents/generator.md", "agents/scout.md", "agents/security.md",
+SKELETONS = {"agents/scout.md", "agents/security.md",
             "skills/research/SKILL.md", "skills/audit/SKILL.md"}
 SKELETON_MARK = "Statut actuel : v0.1 (non disponible)"
 
@@ -112,6 +112,33 @@ class InterviewProfileTest(unittest.TestCase):
         for name in re.findall(r"templates/([\w.]+\.(?:md|json))", text):
             with self.subTest(modele=name):
                 self.assertTrue(os.path.isfile(os.path.join(ROOT, "skills/generate/templates", name)))
+
+
+class GeneratedTemplatesTest(unittest.TestCase):
+    """Les modèles de règle, skill et agent imposent la justification et les bons en-têtes."""
+    
+    def test_justification_line(self):
+        for name in ("rule.md", "skill.md", "agent.md"):
+            with self.subTest(modele=name):
+                self.assertIn("<!-- project-forge: source = {{source}} -->",
+                        read("skills/generate/templates/" + name))
+    
+    def test_agent_template_fields(self):
+        text = read("skills/generate/templates/agent.md")
+        for field in ("name: {{nom}}", "tools: {{outils}}", "model: {{modele}}"):
+            self.assertIn(field, text)
+    
+    def test_skill_template_is_safe(self):
+        text = read("skills/generate/templates/skill.md")
+        self.assertIn("allowed-tools: Read, Grep, Glob\n", text)
+        self.assertIn("disable-model-invocation: true", text)
+    
+    def test_generator_cannot_touch_hooks(self):
+        """generator n'a pas Bash : hooks et empreintes passent par forge_tool.py."""
+        meta = model_router.read_frontmatter(os.path.join(ROOT, "agents/generator.md"))
+        self.assertNotIn("Bash", meta.get("tools", ""))
+        self.assertIn("Bash", meta.get("disallowedTools", ""))
+        self.assertIn("forge_tool.py install-hooks", read("skills/generate/SKILL.md"))
 
 
 class BaseSettingsTest(unittest.TestCase):

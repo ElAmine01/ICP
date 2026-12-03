@@ -24,6 +24,8 @@
 1|"model_router.src": "hooks/lib/model_router.py",
 1|"test_model_router.src": "tests/test_model_router.py",
 1|"test_components.src": "tests/test_components.py",
+1|"forge_tool.src": "scripts/forge_tool.py",
+1|"test_forge_tool.src": "tests/test_forge_tool.py",
 0|}
 0|
 0|
