@@ -24,6 +24,8 @@ jobs:
           for f in hooks/hooks.json .claude/settings.json .claude-plugin/plugin.json registry/allowlist.json; do
             python3 -m json.tool "$f" > /dev/null || { echo "JSON invalide : $f"; exit 1; }
           done
+      - name: JSON des modèles
+        run: python3 -m json.tool skills/generate/templates/settings.base.json > /dev/null
       - name: Syntaxe Bash
         run: for f in hooks/*.sh hooks/lib/launcher.sh tests/run.sh; do bash -n "$f"; done
       - name: ShellCheck

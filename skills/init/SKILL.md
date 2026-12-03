@@ -1,14 +1,14 @@
 ---
 name: init
-description: Configure Claude Code pour le projet courant. Analyse le dépôt, interroge l'utilisateur sur ce qui manque, propose un plan justifié, puis génère CLAUDE.md et .claude/settings.json après validation.
+description: Configure Claude Code pour le projet courant. Analyse le dépôt, interroge l'utilisateur sur ce qui manque, propose un plan justifié, puis génère CLAUDE.md, .claude/settings.json, et les règles, skills et agents sur mesure après validation.
 disable-model-invocation: true
 allowed-tools: Read, Grep, Glob
 ---
 
 <!--
   Skill `init` du plugin project-forge — invoqué par l'utilisateur via /project-forge:init.
-  Statut : actif depuis la v0.2. Génère CLAUDE.md, .claude/settings.json, .claude/profile.md et
-  .claude/lessons.md. Règles, skills et agents sur mesure : v0.3. Skills externes : v0.4.
+  Statut : actif depuis la v0.2 ; règles, skills, agents sur mesure, hooks dans le projet et
+  forge.lock.json depuis la v0.3. Skills externes : v0.4.
   disable-model-invocation: true → Claude ne lance jamais ce skill de lui-même (il génère des fichiers).
   allowed-tools ne pré-approuve que la lecture ; toute écriture passe par les permissions normales
   et par les hooks du plugin (hooks/hooks.json).
@@ -16,10 +16,10 @@ allowed-tools: Read, Grep, Glob
 
 # /project-forge:init
 
-## Périmètre de la v0.2
+## Périmètre de la v0.3
 
-- Générés : `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md`, `.claude/lessons.md`.
-- Pas encore : `.claude/rules/`, `.claude/skills/`, `.claude/agents/`, `.claude/hooks/` (v0.3), skills externes (v0.4). Si l'analyse ou l'entretien en justifie un, le noter dans le rapport final comme « prévu en v0.3 », sans le générer.
+- Générés : `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md`, `.claude/lessons.md`, `.claude/rules/`, `.claude/skills/`, `.claude/agents/`, `.claude/forge.lock.json`, et `.claude/hooks/` si l'option « hooks dans le projet » est retenue.
+- Pas encore : skills externes (v0.4). Si `[autonomie.skills_externes]` vaut `ask`, le noter dans le rapport final comme « prévu en v0.4 ».
 
 ## Rôle
 
@@ -66,9 +66,13 @@ Présenter à l'utilisateur un tableau, un élément par ligne :
 |---|---|---|---|
 | ex. règle « tests avant commit » | `.claude/rules/tests.md` | la CI lance `npm test` | analyse : `.github/workflows/ci.yml` |
 | ex. `git push` en `ask` | `.claude/settings.json` | action sensible | entretien : `autonomie.push` |
+| ex. agent `test-runner` (haiku) | `.claude/agents/test-runner.md` | tâche mécanique répétée | entretien : `commandes.test` |
+| ex. hooks dans le projet | `.claude/hooks/` | équipe qui clone sans le plugin | entretien : `projet.equipe` |
 
 Règles du plan :
-- **Peu mais juste** : un élément sans source (analyse ou entretien) n'entre pas dans le plan.
+- **Peu mais juste** : un élément sans source (analyse ou entretien) n'entre pas dans le plan. Une règle, un skill ou un agent doit répondre à un besoin du projet constaté, pas reprendre un conseil général. Zéro règle, skill ou agent est une réponse valable.
+- **Où mettre quoi** : un fait court et toujours utile (commande, convention) → `CLAUDE.md` ; une consigne qui ne concerne qu'une partie des fichiers ou un sujet précis → règle (`.claude/rules/`) ; une procédure en plusieurs étapes, lancée à la demande → skill ; une tâche déléguée qui demande son propre contexte → agent, avec le modèle adapté (`VISION.md`, section 6). Ne pas répéter la même consigne à deux endroits.
+- **Hooks** : proposer l'option « plugin seul » ou « hooks dans le projet » selon `[projet.equipe]` et `[projet.statut]` (voir le skill `generate`).
 - Classer chaque permission selon les quatre niveaux : *libre*, *réversible* → `allow` possible ; *sensible* → `ask` ; *irréversible* → `deny` + hook.
 - Les trois hooks de sécurité sont toujours inclus et ne peuvent pas être retirés par le plan.
 - Tout skill externe est signalé comme **action sensible**. Si `[autonomie.skills_externes]` vaut `ask`, déléguer la recherche au skill `research` (`skills/research/SKILL.md`, v0.4), qui ne cherche que dans les catalogues choisis par l'utilisateur et propose toujours l'option « générer sur mesure ».
@@ -83,9 +87,9 @@ Règles du plan :
 
 Suivre le skill `generate` (`${CLAUDE_PLUGIN_ROOT}/skills/generate/SKILL.md`), puis :
 
-1. Faire relire le résultat par l'agent `reviewer` (`agents/reviewer.md`).
-2. Si le verdict est **REFUSÉ** ou **À CORRIGER** : corriger, puis relancer la relecture.
-3. Présenter le rapport final à l'utilisateur.
+1. Vérifier que `forge_tool.py check` sort avec le code 0 et que l'agent `reviewer` a donné le verdict **APPROUVÉ** (le skill `generate` les enchaîne).
+2. Si le verdict est **REFUSÉ** ou **À CORRIGER** : corriger, puis relancer `lock`, `check` et la relecture.
+3. Présenter le rapport final à l'utilisateur : fichiers écrits, option de hooks retenue, signalements du `generator`, éléments prévus en v0.4.
 4. Ne jamais committer à sa place : proposer le message de commit (Conventional Commits, ex. `chore: add Claude Code configuration (project-forge)`).
 
 Fichiers générés dans le projet de l'utilisateur :

@@ -8,6 +8,24 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 Prochaine version : **v0.3.0** (voir la feuille de route).
 
+### Ajouté
+
+- Agent `generator` actif (sonnet ; `Read`, `Write`, `Edit`, `Glob` ; ni `Bash`, ni réseau, ni `Agent`) : écrit les règles, skills et agents sur mesure du plan validé, chacun avec une ligne `<!-- project-forge: source = … -->`. Modèles d'agent choisis selon la table de `VISION.md`, section 6 ; jamais `inherit` ni l'outil `Agent`.
+- Modèles `skills/generate/templates/rule.md`, `skill.md` et `agent.md`.
+- `scripts/forge_tool.py` (Python standard), pour les opérations qui ne doivent pas dépendre d'un modèle de langage :
+  - `install-hooks` : copie exacte de `block-destructive`, `protect-secrets` et `confine-to-project` dans `.claude/hooks/` du projet, déclaration dans `.claude/settings.json` (sans doublon, réglages existants gardés) et `.gitattributes` pour imposer des fins de ligne LF ;
+  - `lock` : écrit `.claude/forge.lock.json` (type, origine, justification et empreinte SHA-256 de chaque fichier géré ; entrées externes v0.4 conservées) ;
+  - `check` : contrôle mécanique (socle `deny`, aucune action sensible en `allow`, `bypassPermissions`, plugin désactivé, hooks copiés intacts et déclarés, en-têtes des agents et skills, justification, placeholders, secrets visibles, empreintes, fichiers non inventoriés).
+- Skill `generate` complet : délégation au `generator`, option « plugin seul » ou « hooks dans le projet », puis `lock`, `check` et relecture par `reviewer`.
+- Skill `init` : plan v0.3 (où mettre quoi entre `CLAUDE.md`, règle, skill et agent ; choix de l'option de hooks).
+- Tests `tests/test_forge_tool.py` (16 tests) : copie exacte, idempotence, réglages de l'utilisateur gardés, hooks copiés qui bloquent réellement sans le plugin, inventaire, et 15 configurations fautives détectées par `check`.
+
+### Modifié
+
+- `confine-to-project` bloque aussi les écritures dans `.claude/hooks/` du projet : Claude ne peut pas affaiblir les hooks copiés.
+- `reviewer` : prend en compte les hooks copiés, la sortie de `forge_tool.py check`, le modèle des agents générés et les `allowed-tools` des skills générés.
+- CI : validation du JSON de `settings.base.json`.
+
 ## [0.2.0] — 2026-12-02
 
 **La configuration d'un projet** : `/project-forge:init` analyse le dépôt, pose les questions utiles, propose un plan justifié puis génère `CLAUDE.md` et `.claude/settings.json` après validation. Quatrième hook : `model-router`.
