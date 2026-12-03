@@ -44,15 +44,16 @@ Quatre hooks `PreToolUse`, déclarés dans `hooks/hooks.json` :
 
 Ils sont couverts par des tests automatiques (cas bloqués, autorisés, contournements) lancés par GitHub Actions à chaque push. Détails et limites : [SECURITY.md](SECURITY.md).
 
-### Configuration d'un projet (v0.2) — `/project-forge:init`
+### Configuration d'un projet (v0.2, complétée en v0.3) — `/project-forge:init`
 
 1. **Analyse** en lecture seule par l'agent `analyst` (sonnet), qui délègue l'inventaire des gros dépôts à des `explorer` (haiku).
 2. **Entretien** : seulement les questions auxquelles l'analyse n'a pas répondu.
 3. **Plan** justifié, ligne par ligne, avec la source de chaque élément.
 4. **Validation** explicite : rien n'est écrit avant.
-5. **Génération** de `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md` et `.claude/lessons.md`, puis relecture par l'agent `reviewer`.
+5. **Génération** de `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md` et `.claude/lessons.md`. En v0.3, l'agent `generator` (sonnet) écrit aussi les règles, skills et agents sur mesure du plan ; `scripts/forge_tool.py` copie au besoin les hooks dans le projet, inventorie tout dans `forge.lock.json` avec les empreintes SHA-256, puis contrôle la configuration.
+6. **Relecture** par l'agent `reviewer`.
 
-Les agents `generator`, `scout` et `security` et les skills `research` et `audit` restent des squelettes (v0.3 à v0.5). Voir [VISION.md](VISION.md), section 6.
+Les agents `scout` et `security` et les skills `research` et `audit` restent des squelettes (v0.4 et v0.5). Voir [VISION.md](VISION.md), section 6.
 
 ## Installation
 
@@ -83,7 +84,13 @@ bash tests/run.sh
 
 ## Ce que le plugin génère dans votre projet
 
-En v0.2 : `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md` et `.claude/lessons.md` (modèle vide). Les hooks de sécurité viennent du plugin activé. À partir de la v0.3 : règles, skills, agents et hooks sur mesure, et `forge.lock.json`.
+Seulement ce que le plan validé prévoit, chaque élément avec sa source. Les hooks de sécurité viennent du plugin activé, ou sont copiés dans `.claude/hooks/` pour protéger aussi les personnes qui clonent le projet sans le plugin.
+
+Vérifier une configuration à tout moment :
+
+```bash
+python3 <chemin-du-plugin>/scripts/forge_tool.py check --project .
+```
 
 ```
 CLAUDE.md
@@ -119,7 +126,10 @@ project-forge/
 │   ├── hooks.json
 │   ├── block-destructive.sh
 │   ├── protect-secrets.sh
-│   └── confine-to-project.sh
+│   ├── confine-to-project.sh
+│   ├── model-router.sh
+│   └── lib/   # logique Python des hooks
+├── scripts/forge_tool.py    # install-hooks, lock, check (opérations déterministes)
 ├── registry/allowlist.json
 ├── tests/
 ├── .github/workflows/
