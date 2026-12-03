@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+forge_tool : opérations déterministes de project-forge sur le projet de l'utilisateur.
+
+Python standard uniquement (3.8+). Lancé par l'orchestrateur (skill generate) via Bash :
+l'agent generator n'a pas Bash, et une copie exacte ou une empreinte SHA-256 ne doivent pas
+dépendre d'un modèle de langage.
+
+Sous-commandes :
+  install-hooks  copie les trois hooks de sécurité dans <projet>/.claude/hooks/ et les déclare
+   dans <projet>/.claude/settings.json (sans doublon, réglages existants gardés) ;
+  lock           écrit <projet>/.claude/forge.lock.json : chaque fichier géré, son type, son
+   origine, sa justification et son empreinte SHA-256 ;
+  check          contrôle mécanique de la configuration (code 1 s'il y a un problème).
+
+Usage : python3 forge_tool.py <sous-commande> --project <dossier> [--plugin-root <dossier>]
+Codes de sortie : 0 = conforme / fait, 1 = problèmes trouvés (check), 2 = erreur d'utilisation.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+from typing import Dict, List, Optional, Tuple
+
+DEFAULT_PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Hooks copiés dans le projet. model-router n'en fait pas partie : il lit la table des agents
+# du plugin (agents/*.md) et bloquerait tout lancement d'agent sans le plugin.
+PROJECT_HOOKS = ("block-destructive", "protect-secrets", "confine-to-project")
+HOOK_FILES = tuple("hooks/{}.sh".format(n) for n in PROJECT_HOOKS) + (
+    "hooks/lib/launcher.sh", "hooks/lib/forge_common.py", "hooks/lib/block_destructive.py",
+    "hooks/lib/protect_secrets.py", "hooks/lib/confine_to_project.py",
+)
+PLUGIN_PREFIX = "${CLAUDE_PLUGIN_ROOT}/hooks/"
+PROJECT_PREFIX = "$CLAUDE_PROJECT_DIR/.claude/hooks/"
+# Un checkout Windows (core.autocrlf) mettrait des fins de ligne CRLF dans les scripts : bash
+# échouerait, le hook ne renverrait pas le code 2 et l'action passerait.
+HOOKS_GITATTRIBUTES = ("# Scripts des hooks de project-forge : fins de ligne LF obligatoires,\n"
+        "# sinon bash échoue sous Windows et le hook ne bloque plus rien.\n* text eol=lf\n")
+
+ALLOWED_MODELS = frozenset({"haiku", "sonnet", "opus"})
+# Mots qui ne doivent jamais apparaître dans une règle « allow » : actions sensibles.
+SENSITIVE_ALLOW = ("git push", "WebFetch", "WebSearch", "curl", "wget", "install", "npm i ",
+        "pip ", "rm -rf", "sudo", "deploy")
+SECRET_PATTERNS = (
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"://[^/\s:@]+:[^/\s@]+@"),  # URL avec identifiants
+)
+# Chaque règle, skill ou agent généré porte sa justification : <!-- project-forge: source = … -->
+JUSTIFICATION_RE = re.compile(r"<!--\s*project-forge:\s*source\s*=\s*(.+?)\s*-->")
+FIXED_FILES = (("CLAUDE.md", "claude-md"), (".claude/settings.json", "settings"),
+        (".claude/profile.md", "profile"), (".claude/lessons.md", "lessons"))
+
+
+class ForgeError(Exception):
+    """Erreur d'utilisation : dossier introuvable, JSON invalide, plugin incomplet…"""
+
+
+# =============================================================================================
+# Outils
+# =============================================================================================
+
+def sha256_file(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(65536), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def same_content(a: str, b: str) -> bool:
+    """Contenu identique, fins de ligne mises à part."""
+    with open(a, "rb") as first, open(b, "rb") as second:
+        return first.read().replace(b"\r\n", b"\n") == second.read().replace(b"\r\n", b"\n")
+
+
+def read_text(path: str) -> str:
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def read_json(path: str, default=None):
+    if not os.path.exists(path):
+        return default
+    try:
+        return json.loads(read_text(path))
+    except ValueError as exc:
+        raise ForgeError("{} : JSON invalide ({})".format(path, exc))
+
+
+def write_text(path: str, text: str) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+
+
+def write_json(path: str, data) -> None:
+    write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def frontmatter(text: str) -> Optional[Dict[str, str]]:
+    """Clés simples de l'en-tête YAML ; None s'il n'y en a pas ; ForgeError s'il n'est pas fermé."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    values = {}  # type: Dict[str, str]
+    for line in lines[1:]:
+        if line.strip() == "---":
+            return values
+        match = re.match(r"^([A-Za-z_][\w-]*)\s*:\s*(.*?)\s*$", line)
+        if match:
+            values[match.group(1)] = match.group(2).strip("'\"")
+    raise ForgeError("en-tête YAML non fermé")
+
+
+def split_list(value: str) -> List[str]:
+    return [part.strip() for part in value.strip("[]").split(",") if part.strip()]
+
+
+def tool_names(value: str) -> set:
+    """« Read, Bash(npm test *) » -> {"Read", "Bash"}."""
+    return {tool.split("(")[0].strip() for tool in split_list(value)}
+
+
+def posix_rel(project: str, path: str) -> str:
+    return os.path.relpath(path, project).replace(os.sep, "/")
+
+
+def project_dir(path: str) -> str:
+    real = os.path.realpath(path)
+    if not os.path.isdir(real):
+        raise ForgeError("dossier du projet introuvable : {}".format(path))
+    if os.path.dirname(real) == real:
+        raise ForgeError("le projet ne peut pas être la racine du disque")
+    return real
+
+
+def plugin_version(plugin_root: str) -> str:
+    data = read_json(os.path.join(plugin_root, ".claude-plugin", "plugin.json"), {}) or {}
+    return str(data.get("version", "inconnue"))
+
+
+def declared_commands(settings: dict) -> List[str]:
+    hooks = settings.get("hooks")
+    if not isinstance(hooks, dict):
+        return []
+    commands = []
+    for group in hooks.get("PreToolUse") or []:
+        for hook in (group.get("hooks") or []) if isinstance(group, dict) else []:
+            if isinstance(hook, dict):
+                commands.append(str(hook.get("command", "")))
+    return commands
+
+
+# =============================================================================================
+# install-hooks
+# =============================================================================================
+
+def plugin_hook_groups(plugin_root: str) -> List[dict]:
+    """Groupes PreToolUse du plugin pour les hooks copiés, commandes réécrites pour le projet."""
+    config = read_json(os.path.join(plugin_root, "hooks", "hooks.json"))
+    if not isinstance(config, dict):
+        raise ForgeError("hooks/hooks.json du plugin introuvable")
+    groups = []
+    for group in config["hooks"]["PreToolUse"]:
+        hooks = []
+        for hook in group["hooks"]:
+            command = hook.get("command", "")
+            if any("/hooks/{}.sh".format(name) in command for name in PROJECT_HOOKS):
+                hooks.append(dict(hook, command=command.replace(PLUGIN_PREFIX, PROJECT_PREFIX)))
+        if hooks:
+            groups.append({"matcher": group["matcher"], "hooks": hooks})
+    if len(groups) != len(PROJECT_HOOKS):
+        raise ForgeError("hooks/hooks.json ne déclare pas les trois hooks de sécurité")
+    return groups
+
+
+def install_hooks(project: str, plugin_root: str) -> List[str]:
+    """Copie les hooks et les déclare. Renvoie le compte rendu, une ligne par action."""
+    report = []
+    claude = os.path.join(project, ".claude")
+    for rel in HOOK_FILES:
+        source = os.path.join(plugin_root, rel)
+        target = os.path.join(claude, rel)
+        if not os.path.isfile(source):
+            raise ForgeError("fichier du plugin introuvable : {}".format(rel))
+        existed = os.path.exists(target)
+        unchanged = existed and same_content(source, target)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(source, target)
+        state = "inchangé" if unchanged else ("mis à jour" if existed else "copié")
+        report.append("{} : .claude/{}".format(state, rel))
+    write_text(os.path.join(claude, "hooks", ".gitattributes"), HOOKS_GITATTRIBUTES)
+    report.append("écrit : .claude/hooks/.gitattributes")
+    path = os.path.join(claude, "settings.json")
+    settings = read_json(path, {})
+    if not isinstance(settings, dict):
+        raise ForgeError(".claude/settings.json n'est pas un objet JSON")
+    existing = declared_commands(settings)
+    hooks = settings.get("hooks")
+    if not isinstance(hooks, dict):
+        hooks = settings["hooks"] = {}
+    groups = hooks.setdefault("PreToolUse", [])
+    for group in plugin_hook_groups(plugin_root):
+        command = group["hooks"][0]["command"]
+        if command in existing:
+            report.append("déjà déclaré : {}".format(command))
+            continue
+        groups.append(group)
+        report.append("déclaré : {}".format(command))
+    write_json(path, settings)
+    return report
+
+
+# =============================================================================================
+# lock
+# =============================================================================================
+
+def generated_files(project: str) -> List[Tuple[str, str]]:
+    """(chemin relatif, type) de tout ce que project-forge gère dans le projet, triés."""
+    claude = os.path.join(project, ".claude")
+    found = [(rel, kind) for rel, kind in FIXED_FILES if os.path.isfile(os.path.join(project, rel))]
+    for root, _dirs, files in os.walk(os.path.join(claude, "rules")):
+        found += [(posix_rel(project, os.path.join(root, n)), "rule") for n in files if n.endswith(".md")]
+    agents = os.path.join(claude, "agents")
+    if os.path.isdir(agents):
+        found += [(posix_rel(project, os.path.join(agents, n)), "agent")
+                for n in os.listdir(agents) if n.endswith(".md")]
+    skills = os.path.join(claude, "skills")
+    if os.path.isdir(skills):
+        for name in os.listdir(skills):
+            if os.path.isfile(os.path.join(skills, name, "SKILL.md")):
+                found.append((".claude/skills/{}/SKILL.md".format(name), "skill"))
+    found += [(".claude/" + rel, "hook") for rel in HOOK_FILES if os.path.isfile(os.path.join(claude, rel))]
+    return sorted(found)
+
+
+def justification(text: str) -> Optional[dict]:
+    match = JUSTIFICATION_RE.search(text)
+    if not match:
+        return None
+    ref = match.group(1)
+    for kind in ("analyse", "entretien"):
+        if ref.startswith(kind):
+            return {"type": kind, "ref": ref}
+    return {"type": "autre", "ref": ref}
+
+
+def profile_value(project: str, ident: str) -> str:
+    """Réponse d'une question à trois colonnes de .claude/profile.md (Id | Question | Réponse)."""
+    path = os.path.join(project, ".claude", "profile.md")
+    if not os.path.isfile(path):
+        return "non renseigné"
+    for line in read_text(path).splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) >= 3 and cells[0] == "[{}]".format(ident):
+            return cells[2]
+    return "non renseigné"
+
+
+def build_lock(project: str, plugin_root: str, today: Optional[str] = None) -> dict:
+    today = today or datetime.date.today().isoformat()
+    previous = read_json(os.path.join(project, ".claude", "forge.lock.json"), {}) or {}
+    old_entries = [e for e in previous.get("entries", []) if isinstance(e, dict)]
+    # Les entrées externes (v0.4) ne sont gérées que par le skill research : on les garde.
+    kept = [e for e in old_entries if e.get("origin") in ("adapted", "external")]
+    kept_paths = {e.get("path") for e in kept}
+    old = {e.get("path"): e for e in old_entries}
+    entries = []
+    for rel, kind in generated_files(project):
+        if rel in kept_paths:
+            continue
+        full = os.path.join(project, rel)
+        entry = {"path": rel, "kind": kind}
+        if kind == "hook":
+            entry.update(origin="plugin", template=rel[len(".claude/"):])
+        elif kind in ("rule", "skill", "agent"):
+            entry["origin"] = "generated"
+            entry["justification"] = justification(read_text(full)) or {"type": "absente"}
+        else:
+            entry["origin"] = "generated"
+            entry["justification"] = {"type": "profil", "ref": ".claude/profile.md"}
+        entry["sha256"] = sha256_file(full)
+        unchanged = old.get(rel, {}).get("sha256") == entry["sha256"]
+        entry["installedAt"] = old[rel].get("installedAt", today) if unchanged else today
+        entries.append(entry)
+    return {
+        "lockfileVersion": 1,
+        "generator": {"name": "project-forge", "version": plugin_version(plugin_root)},
+        "generatedAt": today,
+        "profile": ".claude/profile.md",
+        "projectType": profile_value(project, "projet.type"),
+        "catalogs": previous.get("catalogs", []),
+        "entries": entries + kept,
+    }
+
+
+# =============================================================================================
+# check
+# =============================================================================================
+
+def check_permissions(settings: dict, plugin_root: str) -> List[str]:
+    problems = []
+    perms = settings.get("permissions") or {}
+    lists = {key: list(perms.get(key) or []) for key in ("allow", "ask", "deny")}
+    base = read_json(os.path.join(plugin_root, "skills", "generate", "templates", "settings.base.json"))
+    for rule in base["permissions"]["deny"]:
+        if rule not in lists["deny"]:
+            problems.append("settings.json : règle deny du socle absente : {}".format(rule))
+    for rule in lists["allow"]:
+        if any(word in rule for word in SENSITIVE_ALLOW):
+            problems.append("settings.json : action sensible dans allow : {}".format(rule))
+    for first, second in (("allow", "ask"), ("allow", "deny"), ("ask", "deny")):
+        for rule in sorted(set(lists[first]) & set(lists[second])):
+            problems.append("settings.json : « {} » à la fois dans {} et {}".format(rule, first, second))
+    plugins = settings.get("enabledPlugins")
+    for name, enabled in (plugins.items() if isinstance(plugins, dict) else []):
+        if name.split("@")[0] == "project-forge" and enabled is False:
+            problems.append("settings.json : le plugin project-forge est désactivé (ses hooks aussi)")
+    if perms.get("defaultMode") == "bypassPermissions":
+        problems.append("settings.json : defaultMode bypassPermissions supprime toute confirmation")
+    return problems
+
+
+def check_hooks(project: str, plugin_root: str, settings: dict) -> List[str]:
+    """Hooks copiés dans le projet : tous présents, identiques au plugin et déclarés."""
+    claude = os.path.join(project, ".claude")
+    present = [rel for rel in HOOK_FILES if os.path.exists(os.path.join(claude, rel))]
+    commands = " ".join(declared_commands(settings))
+    declared = [name for name in PROJECT_HOOKS if PROJECT_PREFIX + name + ".sh" in commands]
+    if not present and not declared:
+        return []  # hooks fournis par le plugin activé
+    problems = []
+    for rel in HOOK_FILES:
+        target = os.path.join(claude, rel)
+        if not os.path.exists(target):
+            problems.append("hook manquant : .claude/{}".format(rel))
+        elif not same_content(target, os.path.join(plugin_root, rel)):
+            problems.append("hook modifié par rapport au plugin : .claude/{}".format(rel))
+    for name in PROJECT_HOOKS:
+        if name not in declared:
+            problems.append("hook non déclaré dans settings.json : {}".format(name))
+    if not os.path.isfile(os.path.join(claude, "hooks", ".gitattributes")):
+        problems.append(".claude/hooks/.gitattributes absent : un checkout Windows pourrait casser les scripts")
+    return problems
+
+
+def check_agent(rel: str, meta: Optional[Dict[str, str]]) -> List[str]:
+    if meta is None:
+        return ["{} : en-tête YAML absent".format(rel)]
+    problems = []
+    if meta.get("name") != os.path.basename(rel)[:-3]:
+        problems.append("{} : name « {} » différent du nom du fichier".format(rel, meta.get("name")))
+    if not meta.get("description"):
+        problems.append("{} : description absente".format(rel))
+    tools = tool_names(meta.get("tools", ""))
+    if not tools:
+        problems.append("{} : tools absent (moindre privilège : lister les outils)".format(rel))
+    if tools & {"Agent", "Task"}:
+        problems.append("{} : outil Agent interdit aux agents générés".format(rel))
+    external = tools & {"WebFetch", "WebSearch"}
+    powerful = tools & {"Bash", "Write", "Edit", "MultiEdit", "NotebookEdit"}
+    if external and powerful:
+        problems.append("{} : lit du contenu externe ({}) et peut agir ({})".format(
+            rel, ", ".join(sorted(external)), ", ".join(sorted(powerful))))
+    model = meta.get("model", "").lower()
+    if model not in ALLOWED_MODELS:
+        problems.append("{} : model « {} » ; attendu haiku, sonnet ou opus (jamais inherit)".format(
+            rel, model or "absent"))
+    return problems
+
+
+def check_skill(rel: str, meta: Optional[Dict[str, str]]) -> List[str]:
+    if meta is None:
+        return ["{} : en-tête YAML absent".format(rel)]
+    problems = []
+    if meta.get("name") != rel.split("/")[-2]:
+        problems.append("{} : name « {} » différent du nom du dossier".format(rel, meta.get("name")))
+    if not meta.get("description"):
+        problems.append("{} : description absente".format(rel))
+    if "Bash" in split_list(meta.get("allowed-tools", "")):
+        problems.append("{} : allowed-tools pré-approuve tout Bash ; limiter à des commandes précises, "
+            "ex. Bash(npm test *)".format(rel))
+    return problems
+
+
+def check_file(project: str, rel: str, kind: str) -> List[str]:
+    if kind == "hook":
+        return []
+    text = read_text(os.path.join(project, rel))
+    problems = []
+    if "{{" in text:
+        problems.append("{} : placeholder {{{{…}}}} non remplacé".format(rel))
+    if any(pattern.search(text) for pattern in SECRET_PATTERNS):
+        problems.append("{} : contient une valeur qui ressemble à un secret".format(rel))
+    if kind in ("rule", "skill", "agent") and not JUSTIFICATION_RE.search(text):
+        problems.append("{} : justification absente (<!-- project-forge: source = … -->)".format(rel))
+    try:
+        meta = frontmatter(text)
+    except ForgeError as exc:
+        return problems + ["{} : {}".format(rel, exc)]
+    if kind == "agent":
+        problems += check_agent(rel, meta)
+    elif kind == "skill":
+        problems += check_skill(rel, meta)
+    return problems
+
+
+def check_lock(project: str) -> List[str]:
+    lock = read_json(os.path.join(project, ".claude", "forge.lock.json"))
+    if not isinstance(lock, dict):
+        return [".claude/forge.lock.json absent (à créer avec : forge_tool.py lock)"]
+    problems = []
+    entries = [e for e in lock.get("entries", []) if isinstance(e, dict)]
+    for entry in entries:
+        full = os.path.join(project, str(entry.get("path", "")))
+        if not os.path.isfile(full):
+            problems.append("forge.lock.json : fichier absent : {}".format(entry.get("path")))
+        elif sha256_file(full) != entry.get("sha256"):
+            problems.append("forge.lock.json : empreinte différente, fichier modifié depuis : {}".format(
+                entry.get("path")))
+    listed = {entry.get("path") for entry in entries}
+    for rel, _kind in generated_files(project):
+        if rel not in listed:
+            problems.append("forge.lock.json : fichier non inventorié : {}".format(rel))
+    return problems
+
+
+def check_config(project: str, plugin_root: str) -> List[str]:
+    """Liste des problèmes de la configuration ; liste vide = conforme."""
+    settings = read_json(os.path.join(project, ".claude", "settings.json"))
+    if not isinstance(settings, dict):
+        return [".claude/settings.json absent ou invalide"]
+    problems = check_permissions(settings, plugin_root) + check_hooks(project, plugin_root, settings)
+    for rel, kind in generated_files(project):
+        problems += check_file(project, rel, kind)
+    return problems + check_lock(project)
+
+
+# =============================================================================================
+# Point d'entrée
+# =============================================================================================
+
+def main(argv: Optional[List[str]] = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+    parser = argparse.ArgumentParser(prog="forge_tool",
+            description="Opérations déterministes de project-forge sur un projet.")
+    parser.add_argument("command", choices=("install-hooks", "lock", "check"))
+    parser.add_argument("--project", required=True, help="dossier du projet à configurer")
+    parser.add_argument("--plugin-root", default=DEFAULT_PLUGIN_ROOT, help="racine du plugin")
+    args = parser.parse_args(argv)
+    try:
+        project = project_dir(args.project)
+        plugin_root = os.path.realpath(args.plugin_root)
+        if args.command == "install-hooks":
+            for line in install_hooks(project, plugin_root):
+                print(line)
+            return 0
+        if args.command == "lock":
+            lock = build_lock(project, plugin_root)
+            write_json(os.path.join(project, ".claude", "forge.lock.json"), lock)
+            print("forge.lock.json : {} entrée(s)".format(len(lock["entries"])))
+            return 0
+        problems = check_config(project, plugin_root)
+        count = len(generated_files(project))
+    except (ForgeError, OSError, KeyError) as exc:
+        print("ERREUR : {}".format(exc), file=sys.stderr)
+        return 2
+    for problem in problems:
+        print("PROBLÈME : " + problem)
+    print("{} problème(s) — {} fichier(s) contrôlé(s)".format(len(problems), count))
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
