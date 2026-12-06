@@ -72,11 +72,12 @@ class ForgeError(Exception):
 # =============================================================================================
 
 def sha256_file(path: str) -> str:
-    digest = hashlib.sha256()
+    """Empreinte du contenu, fins de ligne normalisées en LF. Un checkout Windows
+    (core.autocrlf=true) convertit les fichiers texte en CRLF : sans normalisation, chaque
+    fichier paraîtrait « modifié » chez un coéquipier alors que son contenu est identique."""
     with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(65536), b""):
-            digest.update(block)
-    return digest.hexdigest()
+        data = handle.read()
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
 def same_content(a: str, b: str) -> bool:

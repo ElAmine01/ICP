@@ -72,11 +72,12 @@
 0|# =============================================================================================
 0|
 0|def sha256_file(path: str) -> str:
-1|digest = hashlib.sha256()
+1|"""Empreinte du contenu, fins de ligne normalisées en LF. Un checkout Windows
+1|(core.autocrlf=true) convertit les fichiers texte en CRLF : sans normalisation, chaque
+1|fichier paraîtrait « modifié » chez un coéquipier alors que son contenu est identique."""
 1|with open(path, "rb") as handle:
-2|for block in iter(lambda: handle.read(65536), b""):
-3|digest.update(block)
-1|return digest.hexdigest()
+2|data = handle.read()
+1|return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 0|
 0|
 0|def same_content(a: str, b: str) -> bool:

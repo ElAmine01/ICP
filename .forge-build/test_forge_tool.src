@@ -167,6 +167,22 @@
 2|rule = next(e for e in lock["entries"] if e["kind"] == "rule")
 2|self.assertEqual(rule["justification"], {"type": "analyse", "ref": "analyse : .github/workflows/ci.yml"})
 1|
+1|def test_crlf_checkout_is_not_a_change(self):
+2|"""Un clone Windows (core.autocrlf=true) passe les fichiers texte en CRLF : pas une modification."""
+2|self.configure()
+2|for rel in ("CLAUDE.md", ".claude/rules/tests.md", ".claude/settings.json"):
+3|with open(self.path(rel), "rb") as handle:
+4|data = handle.read()
+3|with open(self.path(rel), "wb") as handle:
+4|handle.write(data.replace(b"\n", b"\r\n"))
+2|self.assertEqual(self.problems(), [])
+1|
+1|def test_real_change_still_detected(self):
+2|self.configure()
+2|with open(self.path("CLAUDE.md"), "ab") as handle:
+3|handle.write(b"\r\nAjout.\r\n")
+2|self.assertProblem("empreinte différente")
+1|
 1|def test_keeps_install_date_of_unchanged_files(self):
 2|ft.write_json(self.path(".claude/forge.lock.json"), ft.build_lock(self.project, ROOT, "2026-01-01"))
 2|self.write(".claude/rules/tests.md", RULE + "Ajout.\n")
