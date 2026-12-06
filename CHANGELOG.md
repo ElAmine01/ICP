@@ -6,7 +6,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
-Prochaine version : **v0.3.0** (voir la feuille de route).
+Prochaine version : **v0.4.0** (voir la feuille de route).
+
+## [0.3.0] — 2026-12-06
+
+**Une configuration complète sur mesure** : l'agent `generator` écrit les règles, skills et agents du plan validé ; `scripts/forge_tool.py` copie au besoin les hooks dans le projet, inventorie chaque fichier géré avec son empreinte et contrôle la configuration sans dépendre d'un modèle de langage.
 
 ### Ajouté
 
@@ -29,6 +33,11 @@ Prochaine version : **v0.3.0** (voir la feuille de route).
 ### Corrigé
 
 - `forge_tool.py` : les empreintes SHA-256 ignorent les fins de ligne. Sur un clone Windows (`core.autocrlf=true`), `check` signalait chaque fichier comme « modifié » alors que son contenu était identique. Trouvé lors d'une simulation de la v0.3 (projet de démonstration en production, cloné sans le plugin).
+
+### Sécurité
+
+- Simulation de bout en bout sur un projet de démonstration (avec un faux `.env`) : 28 cas sur 28 conformes avec le plugin, 26 sur 26 avec les hooks copiés dans le projet, 7 sur 7 sur un clone sans le plugin ; `forge_tool.py check` ne signale aucun problème après le correctif des fins de ligne.
+- Ce que la simulation ne prouve pas : le contenu généré (règles, skills, agents) a été rédigé en jouant le rôle du `generator`, pas produit par une vraie session de Claude Code ; la résistance aux injections de prompt n'a pas été testée sur le vrai Claude. Les fichiers générés restent des consignes, et les hooks copiés ne sont protégés que pendant les sessions de Claude Code (voir `SECURITY.md`, limites 17 et 18).
 
 ## [0.2.0] — 2026-12-02
 
@@ -105,10 +114,10 @@ Prochaine version : **v0.3.0** (voir la feuille de route).
 
 ## Feuille de route
 
-- **0.3.0** — agent `generator`, génération de skills, de règles et d'agents sur mesure (modèle adapté à chaque tâche).
 - **0.4.0** — skill `research`, agents `scout` et `security`, liste blanche et catalogues choisis par l'utilisateur, scanner déterministe (ou intégration d'un scanner existant), quarantaine et adaptation.
 - **0.5.0** — `lessons.md`, journal des actions sensibles, commande `audit`.
 
-[Non publié]: https://github.com/ElAmine01/ICP/compare/v0.2.0...HEAD
+[Non publié]: https://github.com/ElAmine01/ICP/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.1.0
