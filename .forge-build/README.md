@@ -11,6 +11,8 @@ Certains fichiers Python du plugin sont écrits ici dans un format où **chaque 
 | `test_components.src` | `tests/test_components.py` |
 | `forge_tool.src` | `scripts/forge_tool.py` |
 | `test_forge_tool.src` | `tests/test_forge_tool.py` |
+| `forge_quarantine.src` | `scripts/forge_quarantine.py` |
+| `test_forge_quarantine.src` | `tests/test_forge_quarantine.py` |
 
 ## Régénérer
 

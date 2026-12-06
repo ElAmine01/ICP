@@ -26,6 +26,8 @@
 1|"test_components.src": "tests/test_components.py",
 1|"forge_tool.src": "scripts/forge_tool.py",
 1|"test_forge_tool.src": "tests/test_forge_tool.py",
+1|"forge_quarantine.src": "scripts/forge_quarantine.py",
+1|"test_forge_quarantine.src": "tests/test_forge_quarantine.py",
 0|}
 0|
 0|

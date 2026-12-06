@@ -8,6 +8,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 Prochaine version : **v0.4.0** (voir la feuille de route).
 
+### Ajouté
+
+- `scripts/forge_quarantine.py` (Python standard et git), première brique des skills externes. Ces opérations ne dépendent d'aucun modèle de langage :
+  - `fetch` : récupère le dossier d'un skill au **commit figé** (SHA complet) d'un dépôt HTTPS dans `.claude/forge-quarantine/<id>/`. L'entrée est vérifiée avant tout accès réseau. git est isolé : dépôt nu temporaire, sans configuration globale, sans hooks, sans identifiants, sans redirection. Aucune copie de travail : les fichiers sont lus objet par objet. Refus des liens symboliques, des sous-modules, des noms dangereux sous Windows, des collisions de casse et des contenus trop gros. Empreinte SHA-256 du skill entier, octets exacts ; abandon si elle diffère de l'empreinte attendue ;
+  - `scan` : scanner déterministe, verdict `OK` ou `BLOQUÉ`, rapport `scan.json` qui décrit sans recopier le texte trouvé. Il bloque notamment : Unicode invisible ou de direction, homoglyphes, contenu encodé, téléchargement exécuté, `eval`, phrases adressées à l'IA (français et anglais, y compris en caractères pleine chasse), références à la mémoire, aux hooks ou aux permissions, accès aux clés, actions irréversibles, `Bash` sans restriction, champ `hooks` dans l'en-tête, fichiers de configuration, binaires, et toute altération depuis la récupération ;
+  - `clean` : vide la quarantaine d'un skill.
+- Tests `tests/test_forge_quarantine.py` (14 tests, sans réseau) : faux catalogue git local, contenus refusés, entrées invalides, une trentaine de skills piégés, skills sains sans faux blocage.
+
 ## [0.3.0] — 2026-12-06
 
 **Une configuration complète sur mesure** : l'agent `generator` écrit les règles, skills et agents du plan validé ; `scripts/forge_tool.py` copie au besoin les hooks dans le projet, inventorie chaque fichier géré avec son empreinte et contrôle la configuration sans dépendre d'un modèle de langage.

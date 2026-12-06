@@ -30,6 +30,8 @@ hooks/protect-secrets.sh     # bloque l'accès aux secrets
 hooks/confine-to-project.sh  # bloque les écritures hors du projet
 hooks/model-router.sh # v0.2 — modèle et délégation des agents du plugin (outil Agent)
 registry/allowlist.json      # v0.4 — sources externes autorisées (commit figé + empreinte)
+scripts/forge_tool.py        # v0.3 — install-hooks, lock, check (Python standard)
+scripts/forge_quarantine.py  # v0.4 — fetch au commit figé, scan déterministe, clean
 tests/  # tests automatiques des hooks
 .forge-build/  # sources à indentation explicite (N|code) + indent.py ; voir son README
 .github/workflows/           # CI : lance les tests à chaque push
