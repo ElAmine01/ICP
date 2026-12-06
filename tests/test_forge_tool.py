@@ -167,6 +167,22 @@ class LockTest(ProjectCase):
         rule = next(e for e in lock["entries"] if e["kind"] == "rule")
         self.assertEqual(rule["justification"], {"type": "analyse", "ref": "analyse : .github/workflows/ci.yml"})
     
+    def test_crlf_checkout_is_not_a_change(self):
+        """Un clone Windows (core.autocrlf=true) passe les fichiers texte en CRLF : pas une modification."""
+        self.configure()
+        for rel in ("CLAUDE.md", ".claude/rules/tests.md", ".claude/settings.json"):
+            with open(self.path(rel), "rb") as handle:
+                data = handle.read()
+            with open(self.path(rel), "wb") as handle:
+                handle.write(data.replace(b"\n", b"\r\n"))
+        self.assertEqual(self.problems(), [])
+    
+    def test_real_change_still_detected(self):
+        self.configure()
+        with open(self.path("CLAUDE.md"), "ab") as handle:
+            handle.write(b"\r\nAjout.\r\n")
+        self.assertProblem("empreinte différente")
+    
     def test_keeps_install_date_of_unchanged_files(self):
         ft.write_json(self.path(".claude/forge.lock.json"), ft.build_lock(self.project, ROOT, "2026-01-01"))
         self.write(".claude/rules/tests.md", RULE + "Ajout.\n")

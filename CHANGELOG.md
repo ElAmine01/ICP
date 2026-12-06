@@ -26,6 +26,10 @@ Prochaine version : **v0.3.0** (voir la feuille de route).
 - `reviewer` : prend en compte les hooks copiés, la sortie de `forge_tool.py check`, le modèle des agents générés et les `allowed-tools` des skills générés.
 - CI : validation du JSON de `settings.base.json`.
 
+### Corrigé
+
+- `forge_tool.py` : les empreintes SHA-256 ignorent les fins de ligne. Sur un clone Windows (`core.autocrlf=true`), `check` signalait chaque fichier comme « modifié » alors que son contenu était identique. Trouvé lors d'une simulation de la v0.3 (projet de démonstration en production, cloné sans le plugin).
+
 ## [0.2.0] — 2026-12-02
 
 **La configuration d'un projet** : `/project-forge:init` analyse le dépôt, pose les questions utiles, propose un plan justifié puis génère `CLAUDE.md` et `.claude/settings.json` après validation. Quatrième hook : `model-router`.
