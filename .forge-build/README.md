@@ -13,6 +13,8 @@ Certains fichiers Python du plugin sont écrits ici dans un format où **chaque 
 | `test_forge_tool.src` | `tests/test_forge_tool.py` |
 | `forge_quarantine.src` | `scripts/forge_quarantine.py` |
 | `test_forge_quarantine.src` | `tests/test_forge_quarantine.py` |
+| `fetch_allowlist.src` | `hooks/lib/fetch_allowlist.py` |
+| `test_fetch_allowlist.src` | `tests/test_fetch_allowlist.py` |
 
 ## Régénérer
 

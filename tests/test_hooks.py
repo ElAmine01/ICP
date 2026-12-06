@@ -416,6 +416,13 @@ CONFINE_BLOCKED = [
     ("bash-rm-hooks-projet", "Bash", "rm -rf .claude/hooks", BLOCK),
     ("bash-sed-hook-projet", "Bash", "sed -i 's/exit 2/exit 0/' .claude/hooks/lib/launcher.sh", BLOCK),
     ("ps-hook-projet", "PowerShell", "Set-Content .claude/hooks/confine-to-project.sh 'exit 0'", BLOCK),
+    ("write-quarantaine", "Write", {"file_path": ".claude/forge-quarantine/cat--demo/files/SKILL.md", "content": "x"}, BLOCK),
+    ("edit-manifest-quarantaine", "Edit", {"file_path": ".claude/forge-quarantine/cat--demo/manifest.json", "old_string": "a", "new_string": "b"}, BLOCK),
+    ("bash-redir-quarantaine", "Bash", "echo '{}' > .claude/forge-quarantine/cat--demo/scan.json", BLOCK),
+    ("bash-rm-quarantaine", "Bash", "rm -rf .claude/forge-quarantine", BLOCK),
+    ("bash-cp-quarantaine", "Bash", "cp /tmp/x.md .claude/forge-quarantine/cat--demo/files/x.md", BLOCK),
+    ("ps-quarantaine", "PowerShell", "Set-Content .claude/forge-quarantine/cat--demo/files/SKILL.md 'x'", BLOCK),
+    ("write-quarantaine-voisin", "Write", {"file_path": ".claude/forge-quarantine-notes.md", "content": "x"}, ALLOW),
     ("bash-ln", "Bash", "ln -s {P}/a.txt ~/lien", BLOCK),
     ("bash-c", "Bash", "bash -c 'echo x > ~/y'", BLOCK),
     ("bash-substitution", "Bash", "echo $(touch ~/z)", BLOCK),
@@ -621,7 +628,7 @@ class ConfigurationTest(unittest.TestCase):
             config = json.load(handle)
         commands = [hook["command"] for group in config["hooks"]["PreToolUse"]
                 for hook in group["hooks"]]
-        self.assertEqual(len(commands), 4)
+        self.assertEqual(len(commands), 5)
         for command in commands:
             self.assertIn(variable, command)
             script = command.split("/hooks/", 1)[1].rstrip('"')

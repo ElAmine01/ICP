@@ -15,6 +15,12 @@ Prochaine version : **v0.4.0** (voir la feuille de route).
   - `scan` : scanner déterministe, verdict `OK` ou `BLOQUÉ`, rapport `scan.json` qui décrit sans recopier le texte trouvé. Il bloque notamment : Unicode invisible ou de direction, homoglyphes, contenu encodé, téléchargement exécuté, `eval`, phrases adressées à l'IA (français et anglais, y compris en caractères pleine chasse), références à la mémoire, aux hooks ou aux permissions, accès aux clés, actions irréversibles, `Bash` sans restriction, champ `hooks` dans l'en-tête, fichiers de configuration, binaires, et toute altération depuis la récupération ;
   - `clean` : vide la quarantaine d'un skill.
 - Tests `tests/test_forge_quarantine.py` (14 tests, sans réseau) : faux catalogue git local, contenus refusés, entrées invalides, une trentaine de skills piégés, skills sains sans faux blocage.
+- Hook `fetch-allowlist` (`hooks/fetch-allowlist.sh`, logique dans `hooks/lib/fetch_allowlist.py`, outils `WebFetch` et `WebSearch`) : l'agent `scout` ne lit que des URL HTTPS situées sous un catalogue approuvé (`registry/allowlist.json` ou `[skills.catalogues]` du profil), et jamais par recherche web ; les autres agents du plugin n'ont aucun accès réseau ; la conversation principale et les agents de l'utilisateur ne sont pas concernés. Tests `tests/test_fetch_allowlist.py` : cas autorisés, une trentaine de contournements (sous-domaine, identifiants, `..` encodés, homoglyphe, port…), échec fermé, bout en bout.
+
+### Modifié
+
+- `confine-to-project` bloque aussi les écritures dans `.claude/forge-quarantine/` : seul `scripts/forge_quarantine.py` y écrit, et le scanner analyse donc exactement ce qui a été récupéré.
+- `hooks/hooks.json` et `.claude/settings.json` : déclaration du cinquième hook, indentation remise d'aplomb (contenu inchangé par ailleurs).
 
 ## [0.3.0] — 2026-12-06
 

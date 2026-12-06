@@ -28,6 +28,8 @@
 1|"test_forge_tool.src": "tests/test_forge_tool.py",
 1|"forge_quarantine.src": "scripts/forge_quarantine.py",
 1|"test_forge_quarantine.src": "tests/test_forge_quarantine.py",
+1|"fetch_allowlist.src": "hooks/lib/fetch_allowlist.py",
+1|"test_fetch_allowlist.src": "tests/test_fetch_allowlist.py",
 0|}
 0|
 0|

@@ -5,7 +5,8 @@ confine-to-project : hook PreToolUse de project-forge.
 Bloque toute écriture, création, suppression ou déplacement hors du dossier du projet.
 Les dossiers temporaires du système restent autorisés. Dans le projet, les écritures
 directes dans .git/ sont bloquées : c'est le domaine de git (un fichier .git/hooks/* serait
-exécuté au prochain commit).
+exécuté au prochain commit). Sont aussi protégés .claude/hooks/ (hooks de sécurité copiés)
+et .claude/forge-quarantine/ (skills externes en quarantaine, v0.4).
 
 Outils contrôlés :
   - Write, Edit, MultiEdit, NotebookEdit : le chemin du fichier (chemin réel, liens résolus) ;
@@ -360,6 +361,11 @@ def path_problem(ctx: fc.Context, path: str) -> Optional[str]:
         # par Claude : seul « forge_tool.py install-hooks » les écrit (copie exacte du plugin).
         return ("{} est dans .claude/hooks (hooks de sécurité du projet ; pour les mettre à "
 "jour : forge_tool.py install-hooks)".format(path))
+    if fc.is_within(path, os.path.join(ctx.project_dir, ".claude", "forge-quarantine")):
+        # Skills externes en quarantaine (v0.4) : seul scripts/forge_quarantine.py y écrit, pour
+        # que le scanner analyse exactement ce qui a été récupéré au commit figé.
+        return ("{} est dans .claude/forge-quarantine (skills externes en quarantaine ; seul "
+            "scripts/forge_quarantine.py y écrit : fetch, clean)".format(path))
     return None
 
 
