@@ -7,7 +7,7 @@ Instructions pour Claude Code quand il travaille **sur le dépôt du plugin proj
 
 project-forge est un plugin Claude Code open source (MIT) qui analyse un dépôt, interroge l'utilisateur sur ce que l'analyse n'a pas trouvé, propose un plan justifié, puis génère une configuration sur mesure. Voir `VISION.md` pour la vision et les principes, `SECURITY.md` pour le modèle de menace.
 
-**Version publiée : v0.2.0 — `/project-forge:init` et `model-router`. Prochaine : v0.3.** Ne pas coder les fonctionnalités des versions suivantes (voir « Feuille de route »).
+**Version publiée : v0.3.0 — `generator`, règles, skills et agents sur mesure, `forge_tool.py`. Prochaine : v0.4.** Ne pas coder les fonctionnalités des versions suivantes (voir « Feuille de route »).
 
 ## Arborescence
 
@@ -84,8 +84,8 @@ Les dossiers de composants (`skills/`, `agents/`, `hooks/`) sont à la **racine*
 
 - **v0.1** — hooks de sécurité, tests, CI, documentation de base. ✅ publiée (0.1.0)
 - **v0.2** — skills `init` et `interview`, agents `analyst` et `explorer`, hook `model-router` et ses tests, génération de `CLAUDE.md` et `settings.json`. ✅ publiée (0.2.0)
-- **v0.3** — agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche). ← prochaine
-- **v0.4** — skill `research`, agents `scout` et `security`, liste blanche et catalogues choisis par l'utilisateur, scanner, quarantaine et adaptation (voir `VISION.md`, section 4).
+- **v0.3** — agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche). ✅ publiée (0.3.0)
+- **v0.4** — skill `research`, agents `scout` et `security`, liste blanche et catalogues choisis par l'utilisateur, scanner, quarantaine et adaptation (voir `VISION.md`, section 4). ← prochaine
 - **v0.5** — `lessons.md`, journal des actions sensibles, commande `audit`.
 
 ## Environnement du mainteneur
