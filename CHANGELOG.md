@@ -6,6 +6,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
+Prochaine version : **v0.6.0** (voir la feuille de route).
+
+## [0.5.0] — 2026-12-07
+
+**Une mémoire protégée et un audit** : les leçons tirées de vos corrections et des échecs constatés n'entrent dans `.claude/lessons.md` que par `forge_lessons.py`, avec votre accord ; chaque blocage des hooks est consigné dans un journal local ; `/project-forge:audit` relit la configuration, trie les leçons et propose des corrections sans rien appliquer seul.
+
 ### Ajouté
 
 - **Mémoire protégée** : `scripts/forge_lessons.py` (Python standard), seule porte d'écriture de `.claude/lessons.md`. `init` crée le fichier depuis le modèle (jamais d'écrasement) ; `add` n'admet que les origines `correction-utilisateur` et `echec-constate`, exige preuve, contexte et leçon, borne leur longueur, masque les secrets et refuse adresses web, retours à la ligne, caractères invisibles et motifs bloquants du scanner de quarantaine ; un échec n'est actif d'emblée que s'il cite un blocage du journal (`--journal`, référence donnée par `failures`), sinon il arrive « à vérifier » ; `status` change le statut sans jamais supprimer ; `reviewed` date la revue ; `lint` contrôle le fichier. Chaque écriture met à jour l'empreinte de `forge.lock.json`. Tests : `tests/test_forge_lessons.py`.
@@ -24,6 +30,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 ### Corrigé
 
 - **Sécurité** : supprimer, déplacer ou changer les droits d'un dossier qui **contient** une zone protégée (`.git`, `.claude/hooks`, `.claude/forge-quarantine`, `.claude/forge-journal`) passait `confine-to-project` : `rm -rf .claude`, `mv .claude x`, `Remove-Item -Recurse .claude`… effaçaient les hooks copiés dans le projet (depuis la v0.3). Ces commandes sont maintenant bloquées, jokers compris, ainsi que `find -delete` quand il peut atteindre une zone. 42 nouveaux cas de test.
+
+### Sécurité
+
+- **Règles `ask` de la mémoire protégée** : leur forme (`Bash(*forge_lessons.py* add*)`…) suit la documentation officielle de Claude Code (joker en tête admis, `ask` évalué avant `allow`), mais elles n'ont **pas encore été vérifiées en session réelle**. Signalez toute leçon ajoutée sans demande d'accord.
+- Nouvelles limites documentées dans `SECURITY.md` : journal qui est une trace et non une preuve (25), protection des dossiers parents limitée aux commandes connues (26), mémoire protégée qui dépend de votre accord, des règles `ask` et du mode de permission (27).
 
 ## [0.4.0] — 2026-12-07
 
@@ -165,9 +176,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Feuille de route
 
-- **0.5.0** — `lessons.md`, journal des actions sensibles, commande `audit`.
+- **0.6.0** — équipe de développement : rôles spécialisés et leurs skills préchargés, skill `chef-de-projet` et commande `/mission`, profils d'équipe par type de projet, niveaux d'autonomie, catalogue ECC proposé par défaut (voir `VISION.md`, section 7).
 
-[Non publié]: https://github.com/ElAmine01/ICP/compare/v0.4.0...HEAD
+[Non publié]: https://github.com/ElAmine01/ICP/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.5.0
 [0.4.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.2.0
