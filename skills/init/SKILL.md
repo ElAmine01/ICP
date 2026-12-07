@@ -8,7 +8,7 @@ allowed-tools: Read, Grep, Glob
 <!--
   Skill `init` du plugin project-forge — invoqué par l'utilisateur via /project-forge:init.
   Statut : actif depuis la v0.2 ; règles, skills, agents sur mesure, hooks dans le projet et
-  forge.lock.json depuis la v0.3. Skills externes : v0.4.
+  forge.lock.json depuis la v0.3. Skills externes (skill research) depuis la v0.4.
   disable-model-invocation: true → Claude ne lance jamais ce skill de lui-même (il génère des fichiers).
   allowed-tools ne pré-approuve que la lecture ; toute écriture passe par les permissions normales
   et par les hooks du plugin (hooks/hooks.json).
@@ -16,10 +16,10 @@ allowed-tools: Read, Grep, Glob
 
 # /project-forge:init
 
-## Périmètre de la v0.3
+## Périmètre de la v0.4
 
 - Générés : `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md`, `.claude/lessons.md`, `.claude/rules/`, `.claude/skills/`, `.claude/agents/`, `.claude/forge.lock.json`, et `.claude/hooks/` si l'option « hooks dans le projet » est retenue.
-- Pas encore : skills externes (v0.4). Si `[autonomie.skills_externes]` vaut `ask`, le noter dans le rapport final comme « prévu en v0.4 ».
+- Skills externes : si `[autonomie.skills_externes]` vaut `ask` et qu'au moins un catalogue est approuvé, recherche par le skill `research` **après** la génération de base (étape 6). Elle exige SkillSpector installé sur le poste.
 
 ## Rôle
 
@@ -75,7 +75,7 @@ Règles du plan :
 - **Hooks** : proposer l'option « plugin seul » ou « hooks dans le projet » selon `[projet.equipe]` et `[projet.statut]` (voir le skill `generate`).
 - Classer chaque permission selon les quatre niveaux : *libre*, *réversible* → `allow` possible ; *sensible* → `ask` ; *irréversible* → `deny` + hook.
 - Les trois hooks de sécurité sont toujours inclus et ne peuvent pas être retirés par le plan.
-- Tout skill externe est signalé comme **action sensible**. Si `[autonomie.skills_externes]` vaut `ask`, déléguer la recherche au skill `research` (`skills/research/SKILL.md`, v0.4), qui ne cherche que dans les catalogues choisis par l'utilisateur et propose toujours l'option « générer sur mesure ».
+- Tout skill externe est signalé comme **action sensible**. Si `[autonomie.skills_externes]` vaut `ask`, ajouter au plan une ligne « recherche de skills externes » (source : entretien, `[autonomie.skills_externes]`) : elle sera faite par le skill `research` (`${CLAUDE_PLUGIN_ROOT}/skills/research/SKILL.md`) à l'étape 6, uniquement dans les catalogues choisis par l'utilisateur, avec toujours l'option « générer sur mesure ».
 - Adapter le plan au type de projet (`[projet.type]`) : projets courants → candidats externes possibles ; projets de niche → génération à partir de l'analyse et de l'entretien.
 
 ## Étape 4 — Validation
@@ -89,8 +89,16 @@ Suivre le skill `generate` (`${CLAUDE_PLUGIN_ROOT}/skills/generate/SKILL.md`), p
 
 1. Vérifier que `forge_tool.py check` sort avec le code 0 et que l'agent `reviewer` a donné le verdict **APPROUVÉ** (le skill `generate` les enchaîne).
 2. Si le verdict est **REFUSÉ** ou **À CORRIGER** : corriger, puis relancer `lock`, `check` et la relecture.
-3. Présenter le rapport final à l'utilisateur : fichiers écrits, option de hooks retenue, signalements du `generator`, éléments prévus en v0.4.
-4. Ne jamais committer à sa place : proposer le message de commit (Conventional Commits, ex. `chore: add Claude Code configuration (project-forge)`).
+3. Présenter le rapport de la génération : fichiers écrits, option de hooks retenue, signalements du `generator`.
+
+## Étape 6 — Skills externes (si le plan le prévoit)
+
+La configuration de base (hooks, `settings.json`) est maintenant en place : suivre le skill `research` (`${CLAUDE_PLUGIN_ROOT}/skills/research/SKILL.md`). Chaque ajout y est soumis à l'accord de l'utilisateur ; un abandon n'empêche pas de terminer.
+
+## Fin
+
+1. Rapport final : fichiers écrits, skills externes adaptés (catalogue, commit, verdicts) ou écartés (avec la raison).
+2. Ne jamais committer à sa place : proposer le message de commit (Conventional Commits, ex. `chore: add Claude Code configuration (project-forge)`).
 
 Fichiers générés dans le projet de l'utilisateur :
 
@@ -111,5 +119,5 @@ CLAUDE.md
 - Écrire avant la validation du plan.
 - Inventer une commande, une convention ou une réponse de l'entretien.
 - Affaiblir ou retirer un hook de sécurité.
-- Récupérer du contenu externe hors des catalogues choisis par l'utilisateur et de `registry/allowlist.json`, ou autrement que via le skill `research` et l'agent `scout` (v0.4).
+- Récupérer du contenu externe hors des catalogues choisis par l'utilisateur et de `registry/allowlist.json`, ou autrement que via le skill `research` (agent `scout` pour la découverte, `forge_quarantine.py` pour la récupération).
 - Écrire dans `.claude/lessons.md` autre chose qu'une correction de l'utilisateur ou un échec constaté.
