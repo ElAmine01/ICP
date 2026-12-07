@@ -14,6 +14,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 - `confine-to-project` bloque toute écriture de Claude dans `.claude/forge-journal/`.
 
+### Corrigé
+
+- **Sécurité** : supprimer, déplacer ou changer les droits d'un dossier qui **contient** une zone protégée (`.git`, `.claude/hooks`, `.claude/forge-quarantine`, `.claude/forge-journal`) passait `confine-to-project` : `rm -rf .claude`, `mv .claude x`, `Remove-Item -Recurse .claude`… effaçaient les hooks copiés dans le projet (depuis la v0.3). Ces commandes sont maintenant bloquées, jokers compris, ainsi que `find -delete` quand il peut atteindre une zone. 42 nouveaux cas de test.
+
 ## [0.4.0] — 2026-12-07
 
 **Des skills externes vérifiés puis adaptés** : le skill `research` cherche dans les catalogues que vous choisissez, récupère un skill au commit figé en quarantaine, le fait analyser par le filet de project-forge et par SkillSpector (passes statique et LLM), puis par l'agent `security`, et le réécrit pour votre projet. Rien n'est inscrit sans votre accord.

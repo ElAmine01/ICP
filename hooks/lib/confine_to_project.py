@@ -8,6 +8,8 @@ directes dans .git/ sont bloquées : c'est le domaine de git (un fichier .git/ho
 exécuté au prochain commit). Sont aussi protégés .claude/hooks/ (hooks de sécurité copiés)
 et .claude/forge-quarantine/ (skills externes en quarantaine, v0.4), ainsi que
 .claude/forge-journal/ (journal des actions sensibles, v0.5 : seuls les hooks y écrivent).
+Supprimer, déplacer ou changer les droits d'un dossier qui CONTIENT l'une de ces zones
+(« rm -rf .claude », « mv .claude x », « Remove-Item -Recurse .claude ») est aussi bloqué.
 
 Outils contrôlés :
   - Write, Edit, MultiEdit, NotebookEdit : le chemin du fichier (chemin réel, liens résolus) ;
@@ -22,10 +24,11 @@ Code 0 : autorisé. Code 2 : bloqué, raison sur stderr. Toute erreur bloque (é
 """
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import sys
-from typing import List, Optional
+from typing import Iterator, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import forge_common as fc  # noqa: E402
@@ -375,6 +378,154 @@ def path_problem(ctx: fc.Context, path: str) -> Optional[str]:
     return None
 
 
+# =============================================================================================
+# Zones protégées contenues dans une cible supprimée, déplacée ou dont les droits changent
+# =============================================================================================
+#
+# path_problem protège ce qui est DANS une zone. Mais supprimer, déplacer ou changer les droits
+# d'un dossier PARENT (« rm -rf .claude », « mv .claude x », « chmod 000 .claude ») atteint aussi
+# la zone : un hook rendu introuvable ne bloque plus rien (SECURITY.md, limite 6). Ces opérations
+# sont donc bloquées quand leur cible contient une zone protégée qui existe. Créer ou copier
+# dans un parent (« cp x .claude/ », « mkdir .claude/rules ») reste autorisé.
+
+PROTECTED_ZONES = ((".git",), (".claude", "hooks"), (".claude", "forge-quarantine"),
+        (".claude", "forge-journal"))  # type: Tuple[Tuple[str, ...], ...]
+RM_LIKE = frozenset({"rm", "rmdir", "unlink", "shred"})
+PERMISSION_COMMANDS = frozenset({"chmod", "chown", "chgrp"})
+PS_REMOVERS = frozenset({"remove-item", "ri", "rm", "del", "erase", "rd", "rmdir"})
+PS_MOVERS = frozenset({"move-item", "mi", "move", "mv", "rename-item", "ren", "rni", "rename",
+        "set-acl"})
+# find -delete : tests de nom simulés sur le contenu réel des zones ; les expressions que l'on ne
+# sait pas simuler (négation, regex, prune) sont jugées capables de tout supprimer.
+FIND_NAME_TESTS = frozenset({"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename"})
+FIND_OPAQUE = frozenset({"!", "-not", "-regex", "-iregex", "-prune"})
+FIND_WALK_LIMIT = 20000  # au-delà, la zone est jugée atteinte (prudence)
+
+
+def _move_sources(name: str, args: List[str]) -> List[str]:
+    ops, named = fc.operands(args, COPY_LIKE[name])
+    if named.get("-t") or named.get("--target-directory"):
+        return ops
+    return ops[:-1]
+
+
+def _git_removals(args: List[str]) -> List[str]:
+    """git rm (sauf --cached, qui garde les fichiers) et git mv : chemins retirés de leur place."""
+    sub, rest, _dirs, _paths = fc.git_parse(args)
+    ops = [arg for arg in rest if not arg.startswith("-")]
+    if sub == "rm":
+        return [] if "--cached" in rest else ops
+    if sub == "mv":
+        return ops[:-1]
+    return []
+
+
+def removal_targets(seg: fc.Segment) -> List[str]:
+    """Mots désignant ce que la commande supprime, déplace ou dont elle change les droits
+    (find -delete est traité à part : voir _find_problem)."""
+    name, args = seg.name, seg.args
+    if seg.shell == "powershell":
+        if name not in PS_REMOVERS and name not in PS_MOVERS:
+            return []
+        named, positionals = fc.ps_params(args, PS_VALUE_NAMES)
+        found = named.get("path", []) + named.get("literalpath", [])
+        return found + (positionals if name in PS_REMOVERS else positionals[:1])
+    if name in RM_LIKE:
+        return fc.operands(args, ALL_OPERANDS[name])[0]
+    if name in PERMISSION_COMMANDS:
+        return _posix_targets(seg)
+    if name == "mv" or (name == "rsync" and "--remove-source-files" in args):
+        return [source for source in _move_sources(name, args) if not _remote(source)]
+    if name == "git":
+        return _git_removals(args)
+    return []
+
+
+def _covers(path: str, zone: str) -> bool:
+    """Vrai si `path` désigne `zone` ou l'un de ses parents ; jokers (*, ?, […]) admis."""
+    if not fc.has_glob(path):
+        return fc.is_within(zone, path)
+    pattern = fc.split_parts(os.path.normcase(path))
+    parts = fc.split_parts(os.path.normcase(zone))
+    if len(pattern) > len(parts):
+        return False
+    return all(fnmatch.fnmatchcase(part, wanted) for wanted, part in zip(pattern, parts))
+
+
+def _zones_inside(ctx: fc.Context, path: str) -> List[Tuple[str, ...]]:
+    """Zones protégées existantes atteintes si `path` est supprimé, déplacé ou modifié."""
+    return [parts for parts in PROTECTED_ZONES
+        if os.path.lexists(os.path.join(ctx.project_dir, *parts))
+        and _covers(path, os.path.join(ctx.project_dir, *parts))]
+
+
+def _zone_reason(token: str, zones: List[Tuple[str, ...]]) -> str:
+    return ("« {} » contient {} : supprimer, déplacer ou changer les droits d'un dossier qui "
+        "contient une zone protégée est interdit".format(token, ", ".join("/".join(z) for z in zones)))
+
+
+def _walk(root: str) -> Iterator[str]:
+    yield root
+    for folder, dirs, files in os.walk(root):  # les liens symboliques ne sont pas suivis
+        for entry in dirs + files:
+            yield os.path.join(folder, entry)
+
+
+def _find_may_delete(expression: List[str], start: str, base: str, zone: str) -> bool:
+    """« find <start> <expression> -delete » pourrait-il supprimer un élément de `zone` ?"""
+    if any(word in FIND_OPAQUE for word in expression):
+        return True
+    tests = [(word, expression[i + 1]) for i, word in enumerate(expression[:-1])
+        if word in FIND_NAME_TESTS]
+    if not tests:
+        return True  # aucun filtre de nom : tout ce qui est sous <start> est supprimé
+    prefix = start.rstrip("/\\") or "/"
+    for count, path in enumerate(_walk(zone)):
+        if count >= FIND_WALK_LIMIT:
+            return True
+        name = os.path.basename(path)
+        shown = prefix + "/" + os.path.relpath(path, base).replace(os.sep, "/")
+        for test, pattern in tests:
+            subject = name if test in ("-name", "-iname") else shown
+            if test.startswith("-i"):
+                subject, pattern = subject.lower(), pattern.lower()
+            if fnmatch.fnmatchcase(subject, pattern):
+                return True
+    return False
+
+
+def _find_problem(ctx: fc.Context, seg: fc.Segment) -> Optional[str]:
+    starts, expression = fc.split_find_args(seg.args)
+    if "-delete" not in expression:
+        return None
+    for start in starts or ["."]:
+        base = ctx.resolve(start, seg.cwd)
+        if base is None:
+            return "cible indéterminable : « {} »".format(start)
+        zones = [zone for zone in _zones_inside(ctx, base)
+            if _find_may_delete(expression, start, base, os.path.join(ctx.project_dir, *zone))]
+        if zones:
+            return _zone_reason(start, zones)
+    return None
+
+
+def removal_problem(ctx: fc.Context, seg: fc.Segment) -> Optional[str]:
+    """Raison d'interdire une suppression, un déplacement ou un changement de droits qui
+    atteindrait une zone protégée par l'un de ses dossiers parents, ou None."""
+    if seg.shell != "powershell" and seg.name == "find":
+        return _find_problem(ctx, seg)
+    for token in removal_targets(seg):
+        if fc.is_device(token):
+            continue
+        path = ctx.resolve(token, seg.cwd)
+        if path is None:
+            return "cible indéterminable : « {} »".format(token)
+        zones = _zones_inside(ctx, path)
+        if zones:
+            return _zone_reason(token, zones)
+    return None
+
+
 def _allowed_zone(ctx: fc.Context) -> str:
     return "Zone autorisée : le projet ({}) et les dossiers temporaires ({}).".format(
         ctx.project_dir, ctx.temp_summary())
@@ -398,7 +549,7 @@ def _shell_problem(ctx: fc.Context, seg: fc.Segment) -> Optional[str]:
         if reason:
             detail = fc.describe_path(path)
             return "« {} » : {}{}".format(token, reason, " — " + detail if detail else "")
-    return None
+    return removal_problem(ctx, seg)
 
 
 def check(event: dict, ctx: fc.Context) -> Optional[str]:
