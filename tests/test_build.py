@@ -30,6 +30,7 @@ GENERATED = {
     "test_forge_quarantine.src": "tests/test_forge_quarantine.py",
     "fetch_allowlist.src": "hooks/lib/fetch_allowlist.py",
     "test_fetch_allowlist.src": "tests/test_fetch_allowlist.py",
+    "test_journal.src": "tests/test_journal.py",
 }
 
 

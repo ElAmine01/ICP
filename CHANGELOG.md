@@ -6,6 +6,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
+### Ajouté
+
+- **Journal des actions sensibles** (`hooks/lib/forge_common.py`, section 5) : chaque blocage d'un hook, et chaque action sensible autorisée (installation de dépendance, accès réseau, `forge_tool.py adopt`), ajoute une ligne JSON à `.claude/forge-journal/journal.jsonl`. Secrets masqués avant troncature, un seul hook consigne chaque action autorisée, dossier qui s'ignore lui-même, aucun lien symbolique suivi, rotation à 512 Ko. Le journal ne change jamais la décision d'un hook. Tests : `tests/test_journal.py`.
+
+### Modifié
+
+- `confine-to-project` bloque toute écriture de Claude dans `.claude/forge-journal/`.
+
 ## [0.4.0] — 2026-12-07
 
 **Des skills externes vérifiés puis adaptés** : le skill `research` cherche dans les catalogues que vous choisissez, récupère un skill au commit figé en quarantaine, le fait analyser par le filet de project-forge et par SkillSpector (passes statique et LLM), puis par l'agent `security`, et le réécrit pour votre projet. Rien n'est inscrit sans votre accord.

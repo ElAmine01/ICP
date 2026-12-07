@@ -2,9 +2,10 @@
 __pycache__/
 *.py[cod]
 
-# Claude Code : réglages locaux et quarantaine des skills externes (v0.4)
+# Claude Code : réglages locaux, quarantaine des skills externes (v0.4), journal local (v0.5)
 .claude/settings.local.json
 .claude/forge-quarantine/
+.claude/forge-journal/
 
 # Secrets : ne jamais versionner (les modèles restent suivis)
 .env

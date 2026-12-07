@@ -6,7 +6,8 @@ Bloque toute écriture, création, suppression ou déplacement hors du dossier d
 Les dossiers temporaires du système restent autorisés. Dans le projet, les écritures
 directes dans .git/ sont bloquées : c'est le domaine de git (un fichier .git/hooks/* serait
 exécuté au prochain commit). Sont aussi protégés .claude/hooks/ (hooks de sécurité copiés)
-et .claude/forge-quarantine/ (skills externes en quarantaine, v0.4).
+et .claude/forge-quarantine/ (skills externes en quarantaine, v0.4), ainsi que
+.claude/forge-journal/ (journal des actions sensibles, v0.5 : seuls les hooks y écrivent).
 
 Outils contrôlés :
   - Write, Edit, MultiEdit, NotebookEdit : le chemin du fichier (chemin réel, liens résolus) ;
@@ -366,6 +367,11 @@ def path_problem(ctx: fc.Context, path: str) -> Optional[str]:
         # que le scanner analyse exactement ce qui a été récupéré au commit figé.
         return ("{} est dans .claude/forge-quarantine (skills externes en quarantaine ; seul "
             "scripts/forge_quarantine.py y écrit : fetch, clean)".format(path))
+    if fc.is_within(path, os.path.join(ctx.project_dir, ".claude", "forge-journal")):
+        # Journal des actions sensibles (v0.5) : seuls les hooks y écrivent (forge_common,
+        # section 5), pour que Claude ne puisse ni effacer ni réécrire la trace.
+        return ("{} est dans .claude/forge-journal (journal des actions sensibles ; seuls les "
+            "hooks de project-forge y écrivent)".format(path))
     return None
 
 
