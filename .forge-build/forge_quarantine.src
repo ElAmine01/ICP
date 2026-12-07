@@ -573,7 +573,8 @@
 0|# skillspector_command() dans le code.
 0|
 0|SKILLSPECTOR_TIMEOUT = 600
-0|SKILLSPECTOR_INSTALL = "uv tool install --python 3.13 skillspector (ou : python -m pip install skillspector)"
+0|SKILLSPECTOR_INSTALL = ("uv tool install --python 3.13 git+https://github.com/NVIDIA/skillspector.git "
+2|"(ou un venv Python 3.12+ dont le dossier des scripts est dans le PATH)")
 0|# Pas de --fail-on-incomplete : la couverture est interprétée par check_completeness().
 0|SKILLSPECTOR_ARGS = ["scan", "--no-llm", "--format", "json", "--"]
 0|

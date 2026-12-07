@@ -12,10 +12,15 @@ Sous-commandes :
    dans <projet>/.claude/settings.json (sans doublon, réglages existants gardés) ;
   lock           écrit <projet>/.claude/forge.lock.json : chaque fichier géré, son type, son
    origine, sa justification et son empreinte SHA-256 ;
-  check          contrôle mécanique de la configuration (code 1 s'il y a un problème).
+  check          contrôle mécanique de la configuration (code 1 s'il y a un problème) ;
+  adopt          inscrit dans forge.lock.json un skill externe adapté (v0.4), après avoir revérifié
+   la quarantaine (empreinte, scan.json OK, SkillSpector lu, catalogue approuvé).
 
 Usage : python3 forge_tool.py <sous-commande> --project <dossier> [--plugin-root <dossier>]
-Codes de sortie : 0 = conforme / fait, 1 = problèmes trouvés (check), 2 = erreur d'utilisation.
+  python3 forge_tool.py adopt --project <dossier> --id <catalogue>/<skill> --skill <nom>
+   --security "<verdict de l'agent security>" --reviewer APPROUVÉ
+Codes de sortie : 0 = conforme / fait, 1 = problèmes trouvés (check) ou inscription refusée (adopt),
+2 = erreur d'utilisation.
 """
 from __future__ import annotations
 
@@ -28,6 +33,8 @@ import re
 import shutil
 import sys
 from typing import Dict, List, Optional, Tuple
+
+import forge_quarantine as fq  # même dossier scripts/ : identifiants, quarantaine, empreinte
 
 DEFAULT_PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -431,11 +438,141 @@ def check_lock(project: str) -> List[str]:
         elif sha256_file(full) != entry.get("sha256"):
             problems.append("forge.lock.json : empreinte différente, fichier modifié depuis : {}".format(
                 entry.get("path")))
+        if entry.get("origin") == "adapted":
+            problems += check_adapted(entry, lock)
+        elif entry.get("origin") == "external":
+            problems.append("forge.lock.json : origin « external » non pris en charge : {}".format(entry.get("path")))
     listed = {entry.get("path") for entry in entries}
     for rel, _kind in generated_files(project):
         if rel not in listed:
             problems.append("forge.lock.json : fichier non inventorié : {}".format(rel))
     return problems
+
+
+def check_adapted(entry: dict, lock: dict) -> List[str]:
+    """Entrée d'un skill externe adapté : provenance figée et toutes les vérifications passées."""
+    source = entry.get("source") if isinstance(entry.get("source"), dict) else {}
+    checks = entry.get("checks") if isinstance(entry.get("checks"), dict) else {}
+    spector = checks.get("skillspector") if isinstance(checks.get("skillspector"), dict) else {}
+    catalogs = [c.get("url") for c in (lock.get("catalogs") or []) if isinstance(c, dict)]
+    rules = (
+        (SHA40_RE.match(str(source.get("commit", ""))), "commit figé absent ou invalide"),
+        (any(same_repository(source.get("repository"), url) for url in catalogs),
+            "dépôt absent des catalogues de forge.lock.json"),
+        (SHA64_RE.match(str(entry.get("upstreamSha256", ""))), "upstreamSha256 absent ou invalide"),
+        (checks.get("scanner") == "OK", "analyse automatique non OK"),
+        (spector.get("recommendation") in ("SAFE", "CAUTION"), "recommandation SkillSpector absente ou bloquante"),
+        (checks.get("security") in SECURITY_OK, "verdict security absent ou bloquant"),
+        (checks.get("reviewer") == "APPROUVÉ", "relecture du reviewer non approuvée"),
+        (entry.get("approvedByUser") is True, "accord de l'utilisateur non enregistré"),
+    )
+    return ["forge.lock.json : skill adapté {} : {}".format(entry.get("path"), message)
+            for ok, message in rules if not ok]
+
+
+# =============================================================================================
+# adopt : inscription d'un skill externe adapté (v0.4)
+# =============================================================================================
+
+SKILL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+SECURITY_OK = ("RIEN DE SUSPECT DÉTECTÉ", "SUSPECT")
+SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
+SHA64_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def same_repository(a: object, b: object) -> bool:
+    def norm(url: object) -> str:
+        text = str(url or "").strip().rstrip("/")
+        return (text[:-4] if text.endswith(".git") else text).lower()
+    return bool(norm(a)) and norm(a) == norm(b)
+
+
+def approved_catalog_urls(project: str, plugin_root: str) -> List[str]:
+    """[skills.catalogues] de .claude/profile.md et section catalogs de registry/allowlist.json."""
+    urls = []
+    registry = read_json(os.path.join(plugin_root, "registry", "allowlist.json"), {})
+    for catalog in (registry.get("catalogs") or []) if isinstance(registry, dict) else []:
+        if isinstance(catalog, dict) and isinstance(catalog.get("url"), str):
+            urls.append(catalog["url"])
+    path = os.path.join(project, ".claude", "profile.md")
+    if os.path.isfile(path):
+        for line in read_text(path).splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if cells and cells[0] == "[skills.catalogues]":
+                urls += re.findall(r"https://[^\s|<>`\"'()\[\]]+", " ".join(cells[1:]))
+    return [url.rstrip(".,;:") for url in urls]
+
+
+def quarantine_files(base: str) -> Dict[str, bytes]:
+    files = {}
+    for current, dirs, names in os.walk(base):
+        for name in dirs + names:
+            full = os.path.join(current, name)
+            if os.path.islink(full):
+                raise ForgeError("lien symbolique dans la quarantaine : {}".format(full))
+            if os.path.isfile(full):
+                with open(full, "rb") as handle:
+                    files[os.path.relpath(full, base).replace(os.sep, "/")] = handle.read()
+    return files
+
+
+def adopt(project: str, plugin_root: str, ident: str, skill: str, security: str, reviewer: str,
+        today: Optional[str] = None) -> dict:
+    """Inscrit un skill adapté dans forge.lock.json ; ForgeError = inscription refusée."""
+    today = today or datetime.date.today().isoformat()
+    if not fq.ID_RE.match(ident or ""):
+        raise ForgeError("identifiant invalide (attendu : <catalogue>/<skill>) : {!r}".format(ident))
+    if not SKILL_NAME_RE.match(skill or ""):
+        raise ForgeError("nom de skill invalide (minuscules, chiffres, tirets) : {!r}".format(skill))
+    if security not in SECURITY_OK:
+        raise ForgeError("verdict de l'agent security « {} » : inscription refusée".format(security))
+    if reviewer != "APPROUVÉ":
+        raise ForgeError("verdict du reviewer « {} » : inscription refusée".format(reviewer))
+    rel = ".claude/skills/{}/SKILL.md".format(skill)
+    if not os.path.isfile(os.path.join(project, rel)):
+        raise ForgeError("version adaptée absente : {}".format(rel))
+    target = fq.quarantine_dir(project, ident)
+    manifest = read_json(os.path.join(target, "manifest.json"))
+    scan = read_json(os.path.join(target, "scan.json"))
+    if not isinstance(manifest, dict) or not isinstance(scan, dict):
+        raise ForgeError("quarantaine incomplète pour {} : lancez fetch puis scan".format(ident))
+    if scan.get("verdict") != "OK":
+        raise ForgeError("analyse automatique : verdict {} ; inscription refusée".format(scan.get("verdict")))
+    spector = scan.get("skillspector") if isinstance(scan.get("skillspector"), dict) else {}
+    if spector.get("status") != "lu" or spector.get("recommendation") not in ("SAFE", "CAUTION"):
+        raise ForgeError("scan.json sans analyse SkillSpector valide ; inscription refusée")
+    digest = fq.tree_digest(quarantine_files(os.path.join(target, "files")))
+    if not SHA64_RE.match(digest) or digest != manifest.get("sha256") or digest != scan.get("sha256"):
+        raise ForgeError("quarantaine modifiée depuis la récupération ou l'analyse ; inscription refusée")
+    repository, commit = manifest.get("repository"), manifest.get("commit")
+    if not SHA40_RE.match(str(commit or "")):
+        raise ForgeError("commit figé invalide dans manifest.json")
+    if not any(same_repository(repository, url) for url in approved_catalog_urls(project, plugin_root)):
+        raise ForgeError("dépôt {} absent des catalogues approuvés".format(repository))
+    lock_path = os.path.join(project, ".claude", "forge.lock.json")
+    lock = read_json(lock_path)
+    if not isinstance(lock, dict):
+        lock = build_lock(project, plugin_root, today)
+    catalog = ident.split("/")[0]
+    entry = {
+        "path": rel, "kind": "skill", "origin": "adapted",
+        "source": {"catalog": catalog, "repository": repository, "commit": commit, "path": manifest.get("path")},
+        "upstreamSha256": digest,
+        "sha256": sha256_file(os.path.join(project, rel)),
+        "checks": {"scanner": "OK",
+                "skillspector": {k: spector.get(k) for k in ("version", "recommendation", "score")},
+                "security": security, "reviewer": reviewer},
+        "approvedByUser": True,
+        "installedAt": today,
+    }
+    entries = [e for e in lock.get("entries", []) if isinstance(e, dict) and e.get("path") != rel]
+    lock["entries"] = entries + [entry]
+    catalogs = [c for c in (lock.get("catalogs") or []) if isinstance(c, dict)]
+    if not any(same_repository(c.get("url"), repository) for c in catalogs):
+        catalogs.append({"id": catalog, "url": repository, "addedBy": "user", "addedAt": today})
+    lock["catalogs"] = catalogs
+    write_json(lock_path, lock)
+    return entry
 
 
 def check_config(project: str, plugin_root: str) -> List[str]:
@@ -459,13 +596,26 @@ def main(argv: Optional[List[str]] = None) -> int:
             stream.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(prog="forge_tool",
             description="Opérations déterministes de project-forge sur un projet.")
-    parser.add_argument("command", choices=("install-hooks", "lock", "check"))
+    parser.add_argument("command", choices=("install-hooks", "lock", "check", "adopt"))
     parser.add_argument("--project", required=True, help="dossier du projet à configurer")
     parser.add_argument("--plugin-root", default=DEFAULT_PLUGIN_ROOT, help="racine du plugin")
+    parser.add_argument("--id", dest="ident", help="adopt : <catalogue>/<skill> en quarantaine")
+    parser.add_argument("--skill", help="adopt : nom du skill adapté (.claude/skills/<nom>/)")
+    parser.add_argument("--security", help="adopt : verdict de l'agent security")
+    parser.add_argument("--reviewer", help="adopt : verdict du reviewer")
     args = parser.parse_args(argv)
     try:
         project = project_dir(args.project)
         plugin_root = os.path.realpath(args.plugin_root)
+        if args.command == "adopt":
+            try:
+                entry = adopt(project, plugin_root, args.ident, args.skill, args.security, args.reviewer)
+            except (ForgeError, fq.ForgeError) as exc:
+                print("REFUSÉ : {}".format(exc), file=sys.stderr)
+                return 1
+            print("inscrit : {} (adapté de {}@{}, empreinte d'origine {})".format(
+                entry["path"], entry["source"]["repository"], entry["source"]["commit"][:12], entry["upstreamSha256"][:12]))
+            return 0
         if args.command == "install-hooks":
             for line in install_hooks(project, plugin_root):
                 print(line)

@@ -573,7 +573,8 @@ def scan_file(rel: str, data: bytes, executable: bool, report: Report) -> None:
 # skillspector_command() dans le code.
 
 SKILLSPECTOR_TIMEOUT = 600
-SKILLSPECTOR_INSTALL = "uv tool install --python 3.13 skillspector (ou : python -m pip install skillspector)"
+SKILLSPECTOR_INSTALL = ("uv tool install --python 3.13 git+https://github.com/NVIDIA/skillspector.git "
+        "(ou un venv Python 3.12+ dont le dossier des scripts est dans le PATH)")
 # Pas de --fail-on-incomplete : la couverture est interprétée par check_completeness().
 SKILLSPECTOR_ARGS = ["scan", "--no-llm", "--format", "json", "--"]
 
