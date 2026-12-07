@@ -3,7 +3,7 @@
 > Une configuration Claude Code sur mesure, justifiée et sûre, pour chaque projet.
 > *(nom provisoire)*
 
-**Statut : v0.3.0 publiée — `/project-forge:init` génère `CLAUDE.md`, `.claude/settings.json` et les règles, skills et agents sur mesure ; hooks copiables dans le projet, configuration inventoriée et contrôlée ; quatre hooks de sécurité testés. Skills externes vérifiés : v0.4.**
+**Statut : v0.4.0 publiée — `/project-forge:init` génère `CLAUDE.md`, `.claude/settings.json` et les règles, skills et agents sur mesure ; hooks copiables dans le projet, configuration inventoriée et contrôlée ; cinq hooks de sécurité testés ; skills externes recherchés dans vos catalogues, mis en quarantaine, analysés par le filet et SkillSpector (statique et LLM), puis adaptés.**
 
 ## Pourquoi
 
@@ -162,8 +162,8 @@ project-forge/
 | **v0.1** | Hooks de sécurité, tests, CI, documentation de base | ✅ publiée (0.1.0) |
 | **v0.2** | Skills `init` et `interview`, agents `analyst` et `explorer`, hook `model-router`, génération de `CLAUDE.md` et `settings.json` | ✅ publiée (0.2.0) |
 | **v0.3** | Agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche), `forge_tool.py` | ✅ publiée (0.3.0) |
-| **v0.4** | Skill `research`, agents `scout` et `security`, catalogues choisis par l'utilisateur, scanner, adaptation | 🚧 prochaine |
-| v0.5 | `lessons.md`, journal des actions sensibles, commande `audit` | à venir |
+| **v0.4** | Skill `research`, agents `scout` et `security`, catalogues choisis par l'utilisateur, scanner SkillSpector et filet, adaptation | ✅ publiée (0.4.0) |
+| v0.5 | `lessons.md`, journal des actions sensibles, commande `audit` | 🚧 prochaine |
 
 Historique détaillé : [CHANGELOG.md](CHANGELOG.md).
 

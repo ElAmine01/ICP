@@ -1,6 +1,6 @@
 {
   "name": "project-forge",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Analyse un dépôt, interroge l'utilisateur sur ce qui manque, puis génère une configuration Claude Code sur mesure (CLAUDE.md, settings, rules, skills, hooks). v0.3 : /project-forge:init génère CLAUDE.md, .claude/settings.json et les règles, skills et agents sur mesure (agent generator), copie au besoin les hooks dans le projet, puis inventorie et contrôle la configuration (forge_tool.py) ; hooks block-destructive, protect-secrets, confine-to-project et model-router.",
   "author": {
     "name": "project-forge contributors"

@@ -1,6 +1,6 @@
 # Politique de sécurité — project-forge
 
-> **Statut : v0.3.0 — publiée.**
+> **Statut : v0.4.0 — publiée.**
 > Ce document dit clairement ce qui est protégé **et ce qui ne l'est pas**. Aucun système n'empêche totalement l'injection de prompt.
 
 ## 1. Modèle de menace
@@ -90,9 +90,10 @@ Un contournement de hook est traité comme une vulnérabilité : il sera corrig�
 
 | Version | Prise en charge |
 |---|---|
-| 0.3.x | ✅ correctifs de sécurité |
-| 0.2.x | ❌ (passez en 0.3) |
-| 0.1.x | ❌ (passez en 0.3) |
+| 0.4.x | ✅ correctifs de sécurité |
+| 0.3.x | ❌ (passez en 0.4) |
+| 0.2.x | ❌ (passez en 0.4) |
+| 0.1.x | ❌ (passez en 0.4) |
 | < 0.1 | ❌ |
 
 Historique des changements : [CHANGELOG.md](CHANGELOG.md). Principes du projet : [VISION.md](VISION.md).

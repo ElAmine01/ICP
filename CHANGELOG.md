@@ -6,7 +6,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
-Prochaine version : **v0.4.0** (voir la feuille de route).
+## [0.4.0] — 2026-12-07
+
+**Des skills externes vérifiés puis adaptés** : le skill `research` cherche dans les catalogues que vous choisissez, récupère un skill au commit figé en quarantaine, le fait analyser par le filet de project-forge et par SkillSpector (passes statique et LLM), puis par l'agent `security`, et le réécrit pour votre projet. Rien n'est inscrit sans votre accord.
 
 ### Ajouté
 
@@ -18,9 +20,11 @@ Prochaine version : **v0.4.0** (voir la feuille de route).
 - Hook `fetch-allowlist` (`hooks/fetch-allowlist.sh`, logique dans `hooks/lib/fetch_allowlist.py`, outils `WebFetch` et `WebSearch`) : l'agent `scout` ne lit que des URL HTTPS situées sous un catalogue approuvé (`registry/allowlist.json` ou `[skills.catalogues]` du profil), et jamais par recherche web ; les autres agents du plugin n'ont aucun accès réseau ; la conversation principale et les agents de l'utilisateur ne sont pas concernés. Tests `tests/test_fetch_allowlist.py` : cas autorisés, une trentaine de contournements (sous-domaine, identifiants, `..` encodés, homoglyphe, port…), échec fermé, bout en bout.
 
 - **Skills externes actifs** : l'agent `scout` (découverte des métadonnées d'un catalogue au commit figé, sans lire le contenu d'un skill), l'agent `security` et le skill `research` ne sont plus des squelettes. `research` enchaîne : `resolve` → `scout` → choix de l'utilisateur → `fetch` → `scan` → `security` → adaptation par `generate` → `reviewer` → accord → `adopt` → `clean`.
-- **SkillSpector** (NVIDIA, Apache-2.0) devient l'**analyse principale**, obligatoire, de `forge_quarantine.py scan` : analyse statique seulement (`--no-llm`), lecture du rapport JSON selon sa « porte d'installation ». `DO_NOT_INSTALL`, erreur, rapport illisible, exception d'analyse fatale, fichier non inspecté ou SkillSpector absent : **bloquant**. `CAUTION` et passages non vérifiés (couverture partielle non fatale) : à surveiller, relus en priorité par `security`. Le scanner de project-forge reste actif en **filet** : un seul bloquant suffit. Aucun texte du skill n'est recopié dans le rapport. Aucune option ne permet de se passer de SkillSpector.
+- **SkillSpector** (NVIDIA, Apache-2.0) devient l'**analyse principale**, obligatoire, de `forge_quarantine.py scan` : deux passes obligatoires, statique (`--no-llm`) puis LLM par le binaire `claude` de l'utilisateur (fournisseur `claude_cli`, sans clé d'API ; lancée seulement si rien n'a bloqué, elle ne peut lever aucun blocage) ; lecture du rapport JSON selon sa « porte d'installation ». `DO_NOT_INSTALL`, erreur, rapport illisible, exception d'analyse fatale, fichier non inspecté, SkillSpector ou `claude` absent, passe LLM dégradée ou incomplète : **bloquant**. `CAUTION` et passages non vérifiés (couverture partielle non fatale, ou complète avec réserves pour des fichiers cités mais absents) : à surveiller, relus en priorité par `security`. Le scanner de project-forge reste actif en **filet** : un seul bloquant suffit. Aucun texte du skill n'est recopié dans le rapport. Aucune option ne permet de se passer de SkillSpector.
 - `forge_quarantine.py resolve` : SHA complet de `HEAD` ou d'une branche par `git ls-remote` isolé ; le commit figé ne vient jamais d'une page web.
-- `forge_tool.py adopt` : inscrit un skill adapté dans `forge.lock.json` (`origin: adapted`, source, `upstreamSha256`, verdicts) après avoir revérifié la quarantaine (empreinte inchangée depuis l'analyse, verdict OK, SkillSpector lu, catalogue approuvé) ; `check` refuse une entrée `adapted` incomplète ou dont un verdict est bloquant.
+- `forge_tool.py adopt` : inscrit un skill adapté dans `forge.lock.json` (`origin: adapted`, source, `upstreamSha256`, verdicts) après avoir revérifié la quarantaine (empreinte inchangée depuis l'analyse, verdict OK, deux passes de SkillSpector lues, catalogue approuvé) ; `check` refuse une entrée `adapted` incomplète ou dont un verdict est bloquant.
+- Filet renforcé après simulation : commentaire HTML contenant une adresse, import dynamique (`__import__`, `importlib.import_module`, `getattr` avec un nom concaténé), téléchargement vers le disque puis exécution dans le même fichier.
+- `tests/simulate_traps.py` : simulation de skills piégés avec le vrai SkillSpector, qui indique quelle couche bloque chaque piège (hors CI).
 - Agent `generator` : mode adaptation (réécriture d'un skill externe, jamais de copie). Skill `init` : étape 6, recherche de skills externes après la configuration de base.
 
 ### Modifié
@@ -28,6 +32,13 @@ Prochaine version : **v0.4.0** (voir la feuille de route).
 - `skills/interview/questions.md` : les catalogues sont rangés dans `[skills.catalogues]` de `.claude/profile.md` (une ligne par catalogue) et doivent être des dépôts Git HTTPS ; modèle `forge.lock.json` mis à jour (verdicts SkillSpector, security et reviewer) et réindenté.
 - `confine-to-project` bloque aussi les écritures dans `.claude/forge-quarantine/` : seul `scripts/forge_quarantine.py` y écrit, et le scanner analyse donc exactement ce qui a été récupéré.
 - `hooks/hooks.json` et `.claude/settings.json` : déclaration du cinquième hook, indentation remise d'aplomb (contenu inchangé par ailleurs).
+
+### Sécurité
+
+- **L'agent `security` peut être trompé** : c'est une IA qui lit un texte potentiellement hostile. Il peut seulement durcir un verdict. Le vrai rempart, c'est l'analyse automatique (filet de project-forge et SkillSpector) suivie de **votre** décision.
+- **Simulation** (`tests/simulate_traps.py`, 15 skills piégés et 2 témoins, SkillSpector 2.13.9) : avant renforcement, la passe statique de SkillSpector bloquait 4 pièges sur 15 et laissait passer ceux qui visent l'IA (injection, action cachée à l'utilisateur, message au vérificateur, mémoire) ; 3 pièges passaient toutes les couches automatiques. Après renforcement du filet : 15 sur 15 bloqués, aucun faux blocage sur les témoins ni sur le skill `pdf` d'Anthropic. Ces pièges ont été écrits en connaissant les règles : un attaquant patient trouvera une forme qui passe (`SECURITY.md`, limite 23).
+- **Passe LLM de SkillSpector** : le contenu du skill est envoyé au modèle Claude de votre compte et consomme votre quota ; le `claude` lancé par SkillSpector n'a ni outils, ni réglages, ni serveurs MCP. Elle n'a **pas encore été exécutée en conditions réelles** (seulement avec un faux SkillSpector dans les tests) : relancez `tests/simulate_traps.py` avec `claude` installé et signalez tout écart.
+- Nouvelles limites documentées dans `SECURITY.md` : SkillSpector et `claude` trouvés par le `PATH` (20, 22), adaptation qui lit le contenu externe (21), règles jamais complètes (23), faux blocages assumés du filet (24).
 
 ## [0.3.0] — 2026-12-06
 
@@ -135,10 +146,10 @@ Prochaine version : **v0.4.0** (voir la feuille de route).
 
 ## Feuille de route
 
-- **0.4.0** — skill `research`, agents `scout` et `security`, liste blanche et catalogues choisis par l'utilisateur, scanner déterministe (ou intégration d'un scanner existant), quarantaine et adaptation.
 - **0.5.0** — `lessons.md`, journal des actions sensibles, commande `audit`.
 
-[Non publié]: https://github.com/ElAmine01/ICP/compare/v0.3.0...HEAD
+[Non publié]: https://github.com/ElAmine01/ICP/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.1.0
