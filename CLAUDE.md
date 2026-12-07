@@ -7,7 +7,7 @@ Instructions pour Claude Code quand il travaille **sur le dépôt du plugin proj
 
 project-forge est un plugin Claude Code open source (MIT) qui analyse un dépôt, interroge l'utilisateur sur ce que l'analyse n'a pas trouvé, propose un plan justifié, puis génère une configuration sur mesure. Il pose le squelette Claude Code du projet, sans écrire de code applicatif ; à partir de la v0.6, il y installe une équipe de développement (sous-agents spécialisés orchestrés par le Claude principal). Voir `VISION.md` pour la vision et les principes, `SECURITY.md` pour le modèle de menace.
 
-**Version publiée : v0.4.0 — skills externes : `research`, `scout`, `security`, quarantaine, SkillSpector et adaptation. En cours : v0.5 (journal des actions sensibles fait ; restent `lessons.md` et `audit`).** Ne pas coder les fonctionnalités des versions suivantes (voir « Feuille de route »).
+**Version publiée : v0.5.0 — mémoire protégée (`lessons.md`, `forge_lessons.py`), journal des actions sensibles, commande `audit`. Prochaine : v0.6 (équipe de développement).** Ne pas coder les fonctionnalités des versions suivantes (voir « Feuille de route »).
 
 ## Arborescence
 
@@ -91,8 +91,8 @@ Les dossiers de composants (`skills/`, `agents/`, `hooks/`) sont à la **racine*
 - **v0.2** — skills `init` et `interview`, agents `analyst` et `explorer`, hook `model-router` et ses tests, génération de `CLAUDE.md` et `settings.json`. ✅ publiée (0.2.0)
 - **v0.3** — agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche). ✅ publiée (0.3.0)
 - **v0.4** — skill `research`, agents `scout` et `security`, liste blanche et catalogues choisis par l'utilisateur, scanner, quarantaine et adaptation (voir `VISION.md`, section 4). ✅ publiée (0.4.0)
-- **v0.5** — `lessons.md`, journal des actions sensibles, commande `audit`. ← en cours (journal fait)
-- **v0.6** — équipe de développement : rôles spécialisés et leurs skills préchargés, skill `chef-de-projet` et commande `/mission`, profils d'équipe par type de projet, niveaux d'autonomie, catalogue ECC proposé par défaut et kit de base (voir `VISION.md`, section 7).
+- **v0.5** — `lessons.md`, journal des actions sensibles, commande `audit`. ✅ publiée (0.5.0)
+- **v0.6** — équipe de développement : rôles spécialisés et leurs skills préchargés, skill `chef-de-projet` et commande `/mission`, profils d'équipe par type de projet, niveaux d'autonomie, catalogue ECC proposé par défaut et kit de base (voir `VISION.md`, section 7). ← prochaine
 
 ## Environnement du mainteneur
 

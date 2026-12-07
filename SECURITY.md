@@ -1,6 +1,6 @@
 # Politique de sécurité — project-forge
 
-> **Statut : v0.4.0 — publiée.**
+> **Statut : v0.5.0 — publiée.**
 > Ce document dit clairement ce qui est protégé **et ce qui ne l'est pas**. Aucun système n'empêche totalement l'injection de prompt.
 
 ## 1. Modèle de menace
@@ -34,7 +34,7 @@ Les commandes sont découpées avant d'être jugées : enchaînements (`;`, `&&`
 | `protect-secrets.sh` | `Read`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Grep`, `Bash`, `PowerShell` | Tout accès (lecture, écriture, copie, envoi, `git add`…) à `.env*` (sauf les modèles `.env.example`, `.env.sample`, `.env.template`, `.env.dist`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.ppk`, `*.kdbx`, clés SSH privées `id_*` (les `.pub` restent lisibles), `credentials.json`, `client_secret*.json`, `.netrc`, `.pgpass`, `.git-credentials`, `.pypirc`, `.npmrc`, `.htpasswd`, `.vault-token`, et aux dossiers `.ssh/`, `.gnupg/`, `.aws/`, `.docker/config.json`, `.kube/config`. Les jokers sont développés et les liens symboliques résolus. |
 | `model-router.sh` (v0.2) | `Agent` (`Task`) | Lancement d'un agent du plugin (`project-forge:…`) avec un autre modèle que celui fixé dans son fichier `agents/<nom>.md` (`inherit` compris) ; type `project-forge:…` inconnu ; depuis un sous-agent du plugin, tout lancement autre que `analyst` → `explorer`. Le hook bloque au lieu de corriger ; Claude relance sans préciser de modèle. Les agents de l'utilisateur lancés depuis la conversation principale ne sont pas concernés. |
 | `fetch-allowlist.sh` (v0.4) | `WebFetch`, `WebSearch` | Depuis l'agent `scout` : toute recherche web, et toute lecture d'une URL qui n'est pas en HTTPS sous un catalogue approuvé (`catalogs` de `registry/allowlist.json`, ou lignes `[skills.catalogues]` de `.claude/profile.md`). Comparaison stricte : même hôte sans sous-domaine, chemin égal ou en dessous segment par segment ; refus des identifiants dans l'URL, des ports, des `..` (même encodés), des barres obliques encodées et des caractères non ASCII (homoglyphes) ; un catalogue réduit à un hôte n'est pas retenu. Pour un dépôt `github.com/<o>/<r>`, `raw.githubusercontent.com/<o>/<r>` et `api.github.com/repos/<o>/<r>` sont admis. Depuis les autres agents du plugin : tout accès réseau. La conversation principale et les agents de l'utilisateur ne sont pas concernés (permissions habituelles). |
-| `confine-to-project.sh` | `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash`, `PowerShell` | Toute écriture, suppression ou déplacement dont le chemin résolu sort du dossier du projet (`$CLAUDE_PROJECT_DIR`), y compris via `..`, `cd` ou liens symboliques ; les dossiers temporaires du système restent autorisés. Écritures directes dans `.git/`, dans `.claude/hooks/` (hooks de sécurité copiés dans le projet, v0.3 : seul `forge_tool.py install-hooks` les écrit), dans `.claude/forge-quarantine/` (skills externes en quarantaine, v0.4 : seul `scripts/forge_quarantine.py` y écrit) dans `.claude/forge-journal/` (journal des actions sensibles, v0.5 : seuls les hooks y écrivent) et dans `.claude/lessons.md` (mémoire du projet, v0.5 : seul `scripts/forge_lessons.py` l'écrit). Suppression, déplacement ou changement de droits d'un dossier **qui contient** l'une de ces zones (`rm -rf .claude`, `.claude/*`, `.clau*`, `mv .claude x`, `chmod 000 .claude`, `git rm -r .claude`, `Remove-Item -Recurse .claude`, `Move-Item`, `Rename-Item`) ; `find … -delete` quand son expression peut atteindre une zone (aucun filtre de nom, négation, regex, ou motif `-name`/`-path` qui correspond à un fichier réel de la zone). Copier ou créer dans `.claude/` reste permis. Installations globales (`npm -g`, `pip --user`), `git config --global` en écriture. Toute cible indéterminable (variable inconnue, `cd` vers un dossier inconnu, `xargs`). |
+| `confine-to-project.sh` | `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash`, `PowerShell` | Toute écriture, suppression ou déplacement dont le chemin résolu sort du dossier du projet (`$CLAUDE_PROJECT_DIR`), y compris via `..`, `cd` ou liens symboliques ; les dossiers temporaires du système restent autorisés. Écritures directes dans `.git/`, dans `.claude/hooks/` (hooks de sécurité copiés dans le projet, v0.3 : seul `forge_tool.py install-hooks` les écrit), dans `.claude/forge-quarantine/` (skills externes en quarantaine, v0.4 : seul `scripts/forge_quarantine.py` y écrit), dans `.claude/forge-journal/` (journal des actions sensibles, v0.5 : seuls les hooks y écrivent) et dans `.claude/lessons.md` (mémoire du projet, v0.5 : seul `scripts/forge_lessons.py` l'écrit). Suppression, déplacement ou changement de droits d'un dossier **qui contient** l'une de ces zones (`rm -rf .claude`, `.claude/*`, `.clau*`, `mv .claude x`, `chmod 000 .claude`, `git rm -r .claude`, `Remove-Item -Recurse .claude`, `Move-Item`, `Rename-Item`) ; `find … -delete` quand son expression peut atteindre une zone (aucun filtre de nom, négation, regex, ou motif `-name`/`-path` qui correspond à un fichier réel de la zone). Copier ou créer dans `.claude/` reste permis. Installations globales (`npm -g`, `pip --user`), `git config --global` en écriture. Toute cible indéterminable (variable inconnue, `cd` vers un dossier inconnu, `xargs`). |
 
 Ces hooks sont couverts par des tests automatiques (`tests/test_hooks.py`, lancés par `bash tests/run.sh`) : cas bloqués, cas autorisés et tentatives de contournement (guillemets, variables, chemins relatifs, `sudo`, commandes enchaînées par `;`, `&&`, `||`, `|`, `bash -c`, `eval`, substitutions), échec fermé sur entrée illisible, et tests de bout en bout des scripts `.sh`. Les tests tournent dans GitHub Actions à chaque push, sous Linux (Python 3.8 et récent), macOS et Windows (Git Bash).
 
@@ -94,10 +94,11 @@ Un contournement de hook est traité comme une vulnérabilité : il sera corrig�
 
 | Version | Prise en charge |
 |---|---|
-| 0.4.x | ✅ correctifs de sécurité |
-| 0.3.x | ❌ (passez en 0.4) |
-| 0.2.x | ❌ (passez en 0.4) |
-| 0.1.x | ❌ (passez en 0.4) |
+| 0.5.x | ✅ correctifs de sécurité |
+| 0.4.x | ❌ (passez en 0.5) |
+| 0.3.x | ❌ (passez en 0.5) |
+| 0.2.x | ❌ (passez en 0.5) |
+| 0.1.x | ❌ (passez en 0.5) |
 | < 0.1 | ❌ |
 
 Historique des changements : [CHANGELOG.md](CHANGELOG.md). Principes du projet : [VISION.md](VISION.md).
