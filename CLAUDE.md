@@ -5,9 +5,9 @@ Instructions pour Claude Code quand il travaille **sur le dépôt du plugin proj
 
 ## Le projet en bref
 
-project-forge est un plugin Claude Code open source (MIT) qui analyse un dépôt, interroge l'utilisateur sur ce que l'analyse n'a pas trouvé, propose un plan justifié, puis génère une configuration sur mesure. Voir `VISION.md` pour la vision et les principes, `SECURITY.md` pour le modèle de menace.
+project-forge est un plugin Claude Code open source (MIT) qui analyse un dépôt, interroge l'utilisateur sur ce que l'analyse n'a pas trouvé, propose un plan justifié, puis génère une configuration sur mesure. Il pose le squelette Claude Code du projet, sans écrire de code applicatif ; à partir de la v0.6, il y installe une équipe de développement (sous-agents spécialisés orchestrés par le Claude principal). Voir `VISION.md` pour la vision et les principes, `SECURITY.md` pour le modèle de menace.
 
-**Version publiée : v0.3.0 — `generator`, règles, skills et agents sur mesure, `forge_tool.py`. Prochaine : v0.4.** Ne pas coder les fonctionnalités des versions suivantes (voir « Feuille de route »).
+**Version publiée : v0.4.0 — skills externes : `research`, `scout`, `security`, quarantaine, SkillSpector et adaptation. En cours : v0.5 (journal des actions sensibles fait ; restent `lessons.md` et `audit`).** Ne pas coder les fonctionnalités des versions suivantes (voir « Feuille de route »).
 
 ## Arborescence
 
@@ -30,9 +30,10 @@ hooks/protect-secrets.sh     # bloque l'accès aux secrets
 hooks/confine-to-project.sh  # bloque les écritures hors du projet
 hooks/model-router.sh # v0.2 — modèle et délégation des agents du plugin (outil Agent)
 hooks/fetch-allowlist.sh  # v0.4 — WebFetch de scout limité aux catalogues approuvés
+hooks/lib/            # logique Python des hooks ; forge_common.py : outils partagés + journal (v0.5)
 registry/allowlist.json      # v0.4 — sources externes autorisées (commit figé + empreinte)
-scripts/forge_tool.py        # v0.3 — install-hooks, lock, check (Python standard)
-scripts/forge_quarantine.py  # v0.4 — fetch au commit figé, scan déterministe, clean
+scripts/forge_tool.py        # v0.3 — install-hooks, lock, check ; adopt (v0.4) (Python standard)
+scripts/forge_quarantine.py  # v0.4 — resolve, fetch au commit figé, scan (SkillSpector + filet), clean
 tests/  # tests automatiques des hooks
 .forge-build/  # sources à indentation explicite (N|code) + indent.py ; voir son README
 .github/workflows/           # CI : lance les tests à chaque push
@@ -65,11 +66,11 @@ Les dossiers de composants (`skills/`, `agents/`, `hooks/`) sont à la **racine*
 - `reviewer` : `Read, Grep, Glob` uniquement.
 - `scout` (v0.4) : seul agent autorisé à lire du contenu externe ; ni `Bash`, ni `Write`, ni `Edit` ; renvoie un résumé structuré.
 - `security` (v0.4) : `Read, Grep, Glob` ; ne peut que durcir un verdict, jamais débloquer ce que le scanner a bloqué.
-- Chaque agent fixe son `model` dans son en-tête selon la table de `VISION.md`, section 6 : haiku pour l'inventaire, sonnet pour le jugement et la rédaction, opus pour l'analyse de contenu hostile. Ne jamais mettre `inherit` sur un agent du plugin.
+- Chaque agent fixe son `model` dans son en-tête selon la table de `VISION.md`, section 6 : haiku pour l'inventaire, sonnet pour le jugement et la rédaction, opus pour l'analyse de contenu hostile (et, à partir de la v0.6, pour l'architecture). Ne jamais mettre `inherit` sur un agent du plugin.
 - Seul `analyst` a l'outil `Agent`, et seulement pour lancer des `explorer`. Tous les autres agents l'excluent dans `disallowedTools`.
 - Quand l'orchestrateur lance un agent du plugin, il **n'indique pas de modèle** : celui de l'agent s'applique. Le hook `model-router` bloque les écarts ; il lit le modèle attendu dans `agents/*.md` et la table est vérifiée par `tests/test_model_router.py` contre `VISION.md`, section 6.
 - Pas de sous-agents pour un petit dépôt : déléguer coûte plus cher que lire directement.
-- Les catalogues de skills sont choisis par l'utilisateur ; ne jamais en ajouter un de sa propre initiative.
+- Les catalogues de skills sont choisis par l'utilisateur ; ne jamais en ajouter un de sa propre initiative. (v0.6 : un catalogue par défaut est *proposé* dans l'entretien, déjà coché ; l'utilisateur reste libre de le décocher.)
 
 ### Sécurité
 - Ne jamais lire ni écrire `.env*`, `*.pem`, `id_rsa*`, ni aucun fichier d'identifiants.
@@ -88,8 +89,9 @@ Les dossiers de composants (`skills/`, `agents/`, `hooks/`) sont à la **racine*
 - **v0.1** — hooks de sécurité, tests, CI, documentation de base. ✅ publiée (0.1.0)
 - **v0.2** — skills `init` et `interview`, agents `analyst` et `explorer`, hook `model-router` et ses tests, génération de `CLAUDE.md` et `settings.json`. ✅ publiée (0.2.0)
 - **v0.3** — agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche). ✅ publiée (0.3.0)
-- **v0.4** — skill `research`, agents `scout` et `security`, liste blanche et catalogues choisis par l'utilisateur, scanner, quarantaine et adaptation (voir `VISION.md`, section 4). ← prochaine
-- **v0.5** — `lessons.md`, journal des actions sensibles, commande `audit`.
+- **v0.4** — skill `research`, agents `scout` et `security`, liste blanche et catalogues choisis par l'utilisateur, scanner, quarantaine et adaptation (voir `VISION.md`, section 4). ✅ publiée (0.4.0)
+- **v0.5** — `lessons.md`, journal des actions sensibles, commande `audit`. ← en cours (journal fait)
+- **v0.6** — équipe de développement : rôles spécialisés et leurs skills préchargés, skill `chef-de-projet` et commande `/mission`, profils d'équipe par type de projet, niveaux d'autonomie, catalogue ECC proposé par défaut et kit de base (voir `VISION.md`, section 7).
 
 ## Environnement du mainteneur
 
