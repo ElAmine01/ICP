@@ -13,6 +13,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 ### Modifié
 
 - `confine-to-project` bloque toute écriture de Claude dans `.claude/forge-journal/`.
+- `confine_to_project.py` et `tests/test_hooks.py` ont désormais une source dans `.forge-build/`.
 
 ### Corrigé
 
