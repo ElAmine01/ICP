@@ -31,6 +31,8 @@
 1|"fetch_allowlist.src": "hooks/lib/fetch_allowlist.py",
 1|"test_fetch_allowlist.src": "tests/test_fetch_allowlist.py",
 1|"test_journal.src": "tests/test_journal.py",
+1|"confine_to_project.src": "hooks/lib/confine_to_project.py",
+1|"test_hooks.src": "tests/test_hooks.py",
 0|}
 0|
 0|

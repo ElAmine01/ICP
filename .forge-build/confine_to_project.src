@@ -1,0 +1,578 @@
+0|# -*- coding: utf-8 -*-
+0|"""
+0|confine-to-project : hook PreToolUse de project-forge.
+
+0|Bloque toute écriture, création, suppression ou déplacement hors du dossier du projet.
+0|Les dossiers temporaires du système restent autorisés. Dans le projet, les écritures
+0|directes dans .git/ sont bloquées : c'est le domaine de git (un fichier .git/hooks/* serait
+0|exécuté au prochain commit). Sont aussi protégés .claude/hooks/ (hooks de sécurité copiés)
+0|et .claude/forge-quarantine/ (skills externes en quarantaine, v0.4), ainsi que
+0|.claude/forge-journal/ (journal des actions sensibles, v0.5 : seuls les hooks y écrivent).
+0|Supprimer, déplacer ou changer les droits d'un dossier qui CONTIENT l'une de ces zones
+0|(« rm -rf .claude », « mv .claude x », « Remove-Item -Recurse .claude ») est aussi bloqué.
+
+0|Outils contrôlés :
+0|  - Write, Edit, MultiEdit, NotebookEdit : le chemin du fichier (chemin réel, liens résolus) ;
+0|  - Bash et PowerShell : redirections (>, >>, &>…), commandes qui écrivent (rm, mv, cp, ln,
+1|touch, mkdir, tee, chmod, sed -i, dd, curl -o, wget, tar -x, unzip, git clone…, et les
+1|cmdlets Set-Content, Out-File, New-Item, Remove-Item, Copy-Item, Move-Item…), installations
+1|globales (npm -g, pip --user).
+0|Une cible impossible à déterminer (variable inconnue, cd vers un dossier inconnu, xargs) est
+0|bloquée.
+
+0|Code 0 : autorisé. Code 2 : bloqué, raison sur stderr. Toute erreur bloque (échec fermé).
+0|"""
+0|from __future__ import annotations
+
+0|import fnmatch
+0|import os
+0|import re
+0|import sys
+0|from typing import Iterator, List, Optional, Tuple
+
+0|sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+0|import forge_common as fc  # noqa: E402
+
+0|NAME = "confine-to-project"
+
+0|FILE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
+2|"NotebookEdit": "notebook_path"}
+
+
+0|class Blocked(Exception):
+1|"""Écriture interdite quel que soit le chemin (installation globale…)."""
+
+
+0|class Unknown(Exception):
+1|"""Les cibles de l'écriture ne peuvent pas être déterminées."""
+
+
+0|# =============================================================================================
+0|# Commandes POSIX : quels mots désignent des fichiers écrits ?
+0|# =============================================================================================
+
+0|# Commandes dont tous les opérandes sont modifiés ; options qui prennent une valeur.
+0|ALL_OPERANDS = {
+1|"rm": (), "rmdir": (), "unlink": (), "shred": ("-n", "--iterations", "-s", "--size"),
+1|"touch": ("-d", "-t", "-r", "--date", "--reference"), "mkdir": ("-m", "--mode", "--context"),
+1|"mkfifo": ("-m", "--mode"), "truncate": ("-s", "--size", "-r", "--reference"), "tee": (),
+0|}
+0|# Copies et déplacements : la destination est l'option -t ou le dernier opérande.
+0|COPY_LIKE = {
+1|"cp": ("-t", "--target-directory", "-S", "--suffix"),
+1|"mv": ("-t", "--target-directory", "-S", "--suffix"),
+1|"ln": ("-t", "--target-directory", "-S", "--suffix"),
+1|"install": ("-t", "--target-directory", "-m", "--mode", "-o", "--owner", "-g", "--group",
+3|"-S", "--suffix"),
+1|"rsync": ("-e", "--rsh", "--exclude", "--include", "--filter", "-f", "--files-from",
+3|"--exclude-from", "--include-from", "--log-file", "--rsync-path", "--chmod", "--chown"),
+1|"scp": ("-P", "-i", "-o", "-F", "-c", "-l", "-J", "-S"),
+0|}
+0|CURL_VALUE_OPTIONS = ("-o", "--output", "--output-dir", "-d", "--data", "--data-raw",
+2|"--data-binary", "-H", "--header", "-X", "--request", "-u", "--user", "-A",
+2|"--user-agent", "-e", "--referer", "-b", "--cookie", "-c", "--cookie-jar", "-T",
+2|"--upload-file", "-F", "--form", "-x", "--proxy", "-w", "--write-out", "-m",
+2|"--max-time", "--connect-timeout", "-K", "--config", "--retry", "-r", "--range", "-D",
+2|"--dump-header", "--trace", "--trace-ascii", "--stderr", "--cacert", "--cert", "--key",
+2|"-E")
+0|WGET_VALUE_OPTIONS = ("-O", "--output-document", "-P", "--directory-prefix", "-o",
+2|"--output-file", "-a", "--append-output", "-U", "--user-agent", "--header", "-e",
+2|"--execute", "-i", "--input-file", "-t", "--tries", "-T", "--timeout", "--user",
+2|"--password", "-Q", "--quota", "-l", "--level")
+0|# Sous-commandes git qui écrivent dans le dépôt visé par -C, --git-dir ou --work-tree.
+0|GIT_WRITING = frozenset({
+1|"add", "am", "apply", "checkout", "cherry-pick", "clean", "clone", "commit", "fetch", "gc",
+1|"init", "merge", "mv", "pull", "rebase", "reset", "restore", "revert", "rm", "stash",
+1|"switch", "tag", "branch", "worktree", "submodule", "notes", "prune", "repack", "update-ref",
+0|})
+0|GIT_CONFIG_WRITES = frozenset({"--unset", "--unset-all", "--add", "--replace-all", "--edit",
+2|"-e", "--rename-section", "--remove-section"})
+0|NPM_LIKE = frozenset({"npm", "pnpm", "yarn", "bun"})
+0|NPM_WRITING = frozenset({"install", "i", "add", "uninstall", "remove", "rm", "un", "link",
+2|"update", "up", "upgrade"})
+
+
+0|def _remote(token: str) -> bool:
+1|"""« hôte:chemin » ou « user@hôte:chemin » (scp, rsync) : pas un fichier local."""
+1|return (":" in token and not re.match(r"^[A-Za-z]:([\\/]|$)", token)
+3|and not token.startswith(("/", ".", "~")))
+
+
+0|def _copy_targets(name: str, args: List[str]) -> List[str]:
+1|ops, named = fc.operands(args, COPY_LIKE[name])
+1|target_dir = named.get("-t", []) + named.get("--target-directory", [])
+1|if target_dir:
+2|dest, sources = target_dir, ops
+1|elif name == "ln" and len(ops) == 1:
+2|dest, sources = ["."], ops  # le lien est créé dans le dossier courant
+1|elif ops:
+2|dest, sources = ops[-1:], ops[:-1]
+1|else:
+2|dest, sources = [], []
+1|targets = [d for d in dest if not _remote(d)]
+1|if name == "mv" or (name == "rsync" and "--remove-source-files" in named):
+2|targets += [s for s in sources if not _remote(s)]  # supprimés de leur emplacement
+1|if name == "rsync":
+2|targets += named.get("--log-file", [])
+1|return targets
+
+
+0|def _in_place_targets(name: str, args: List[str]) -> List[str]:
+1|"""sed -i et perl -i modifient les fichiers donnés après le script."""
+1|if name == "sed":
+2|ops, named = fc.operands(args, ("-e", "--expression", "-f", "--file", "-l", "--line-length"))
+2|in_place = any(k.startswith("--in-place") or (k.startswith("-") and not k.startswith("--")
+4|and "i" in k[1:]) for k in named)
+2|scripted = any(k in named for k in ("-e", "--expression", "-f", "--file"))
+1|else:
+2|ops, named = fc.operands(args, ("-e", "-E", "-M", "-m"))
+2|in_place = any(k.startswith("-") and not k.startswith("--") and "i" in k[1:] for k in named)
+2|scripted = "-e" in named or "-E" in named
+1|if not in_place:
+2|return []
+1|return ops if scripted else ops[1:]
+
+
+0|def _curl_targets(args: List[str]) -> List[str]:
+1|ops, named = fc.operands(args, CURL_VALUE_OPTIONS)
+1|targets = []
+1|for key in ("-o", "--output", "-c", "--cookie-jar", "-D", "--dump-header", "--trace",
+3|"--trace-ascii", "--stderr", "--output-dir"):
+2|targets += named.get(key, [])
+1|remote_name = any(k in ("--remote-name", "--remote-name-all") or fc.short_cluster_has(k, "O")
+3|for k in named)
+1|if remote_name and not named.get("--output-dir"):
+2|targets.append(".")
+1|return [t for t in targets if t and t != "-"]
+
+
+0|def _wget_targets(args: List[str]) -> List[str]:
+1|ops, named = fc.operands(args, WGET_VALUE_OPTIONS)
+1|targets = []
+1|for key in ("-O", "--output-document", "-o", "--output-file", "-a", "--append-output"):
+2|targets += named.get(key, [])
+1|prefix = named.get("-P", []) + named.get("--directory-prefix", [])
+1|if not (named.get("-O") or named.get("--output-document")):
+2|targets += prefix or ["."]
+1|return [t for t in targets if t and t != "-"]
+
+
+0|def _tar_targets(args: List[str]) -> List[str]:
+1|ops, named = fc.operands(args, ("-f", "--file", "-C", "--directory", "-T", "--files-from",
+3|"-X", "--exclude-from"))
+1|letters = "".join(k[1:] for k in named if k.startswith("-") and not k.startswith("--"))
+1|old_style = bool(args) and not args[0].startswith("-")
+1|if old_style:
+2|letters += args[0]
+1|extract = "x" in letters or "--extract" in named or "--get" in named
+1|create = any(c in letters for c in "cru") or any(
+2|k in named for k in ("--create", "--append", "--update"))
+1|targets = []
+1|if extract:
+2|targets += named.get("-C", []) + named.get("--directory", []) or ["."]
+1|if create:
+2|archive = named.get("-f", []) + named.get("--file", [])
+2|if old_style and "f" in args[0] and len(args) > 1:
+3|archive.append(args[1])
+2|targets += archive
+1|return [t for t in targets if t and t != "-"]
+
+
+0|def _unzip_targets(args: List[str]) -> List[str]:
+1|ops, named = fc.operands(args, ("-d", "-x"))
+1|if any(k in named for k in ("-l", "-t", "-v", "-Z", "-p", "-z")):
+2|return []  # lecture seule (liste, test, affichage)
+1|return named.get("-d", []) or ["."]
+
+
+0|def _git_targets(args: List[str]) -> List[str]:
+1|sub, rest, dirs, paths = fc.git_parse(args)
+1|targets = []
+1|if sub in GIT_WRITING:
+2|targets += dirs + paths
+1|ops, named = fc.operands(rest, ("-b", "--branch", "-o", "--origin", "--depth",
+3|"--reference", "-c", "--config", "--template", "--separate-git-dir", "-u",
+3|"--upload-pack", "-j", "--jobs", "--filter", "--shallow-since", "--shallow-exclude",
+3|"--output", "--format", "--prefix", "--remote"))
+1|if sub == "clone":
+2|targets += ops[1:2] or ["."]
+2|targets += named.get("--separate-git-dir", [])
+1|elif sub == "init":
+2|targets += ops[:1] or ["."]
+2|targets += named.get("--separate-git-dir", [])
+1|elif sub == "worktree" and ops[:1] == ["add"]:
+2|targets += ops[1:2]
+1|elif sub == "archive":
+2|targets += named.get("-o", []) + named.get("--output", [])
+1|elif sub == "config" and any(k in named for k in ("--global", "--system")):
+2|writes = len(ops) >= 2 or any(k in GIT_CONFIG_WRITES for k in named)
+2|if writes:
+3|raise Blocked("git config --global/--system modifierait la configuration git de "
+5|"l'utilisateur ou du système, hors du projet.")
+1|return targets
+
+
+0|def _package_targets(name: str, args: List[str]) -> List[str]:
+1|if name in NPM_LIKE:
+2|ops, named = fc.operands(args)
+2|global_flag = any(k in ("-g", "--global") for k in named) or "global" in named.get("--location", [])
+2|global_flag = global_flag or (name == "yarn" and ops[:1] == ["global"])
+2|writing = any(op in NPM_WRITING for op in ops[:2])
+2|if global_flag and writing:
+3|raise Blocked("{} en mode global écrirait dans les dossiers du système ou de "
+5|"l'utilisateur, hors du projet. Installez la dépendance dans le projet.".format(name))
+2|return []
+1|ops, named = fc.operands(args, ("-t", "--target", "--prefix", "--root", "-r",
+3|"--requirement", "-c", "--constraint", "-e", "--editable", "-i", "--index-url"))
+1|if "--user" in named:
+2|raise Blocked("pip --user installerait dans le dossier personnel, hors du projet. "
+4|"Utilisez un environnement virtuel dans le projet.")
+1|return named.get("-t", []) + named.get("--target", []) + named.get("--prefix", []) + \
+2|named.get("--root", [])
+
+
+0|def _posix_targets(seg: fc.Segment) -> List[str]:
+1|name, args = seg.name, seg.args
+1|if name in ALL_OPERANDS:
+2|return fc.operands(args, ALL_OPERANDS[name])[0]
+1|if name in ("chmod", "chown", "chgrp"):
+2|ops, named = fc.operands(args, ("--reference",))
+2|return ops if "--reference" in named else ops[1:]
+1|if name in COPY_LIKE:
+2|return _copy_targets(name, args)
+1|if name == "dd":
+2|return [a[3:] for a in args if a.startswith("of=")]
+1|if name in ("sed", "perl"):
+2|return _in_place_targets(name, args)
+1|if name == "curl":
+2|return _curl_targets(args)
+1|if name == "wget":
+2|return _wget_targets(args)
+1|if name in ("tar", "bsdtar"):
+2|return _tar_targets(args)
+1|if name == "unzip":
+2|return _unzip_targets(args)
+1|if name == "git":
+2|return _git_targets(args)
+1|if name in NPM_LIKE or name in ("pip", "pip3"):
+2|return _package_targets(name, args)
+1|if name == "find":
+2|starts, expression = fc.split_find_args(args)
+2|targets = list(starts or ["."]) if "-delete" in expression else []
+2|for i, word in enumerate(expression[:-1]):
+3|if word in ("-fprint", "-fprint0", "-fprintf", "-fls"):
+4|targets.append(expression[i + 1])
+2|return targets
+1|return []
+
+
+0|# =============================================================================================
+0|# PowerShell et cmd.exe
+0|# =============================================================================================
+
+0|PS_VALUE_NAMES = ("path", "literalpath", "filepath", "destination", "destinationpath", "value",
+2|"name", "itemtype", "encoding", "outfile", "newname", "target", "filter", "include",
+2|"exclude", "credential", "stream", "inputobject", "delimiter", "method", "uri", "body",
+2|"headers", "contenttype", "useragent", "compressionlevel", "width", "erroraction")
+0|# cmdlet ou commande -> (paramètres nommés écrits, positionnels écrits : liste d'indices ou "all")
+0|PS_WRITERS = {
+1|"set-content": (("path", "literalpath"), [0]), "sc": (("path", "literalpath"), [0]),
+1|"add-content": (("path", "literalpath"), [0]), "ac": (("path", "literalpath"), [0]),
+1|"clear-content": (("path", "literalpath"), "all"), "clc": (("path", "literalpath"), "all"),
+1|"out-file": (("filepath", "literalpath"), [0]),
+1|"tee-object": (("filepath", "literalpath"), [0]), "tee": (("filepath", "literalpath"), [0]),
+1|"new-item": (("path",), [0]), "ni": (("path",), [0]),
+1|"mkdir": (("path",), "all"), "md": (("path",), "all"),
+1|"remove-item": (("path", "literalpath"), "all"), "ri": (("path", "literalpath"), "all"),
+1|"rm": (("path", "literalpath"), "all"), "del": (("path", "literalpath"), "all"),
+1|"erase": (("path", "literalpath"), "all"), "rd": (("path", "literalpath"), "all"),
+1|"rmdir": (("path", "literalpath"), "all"),
+1|"move-item": (("path", "literalpath", "destination"), "all"),
+1|"mi": (("path", "literalpath", "destination"), "all"),
+1|"move": (("path", "literalpath", "destination"), "all"),
+1|"mv": (("path", "literalpath", "destination"), "all"),
+1|"copy-item": (("destination",), [1]), "cpi": (("destination",), [1]),
+1|"copy": (("destination",), [1]), "cp": (("destination",), [1]),
+1|"xcopy": ((), [1]), "robocopy": ((), [1]),
+1|"rename-item": (("path", "literalpath"), [0]), "ren": (("path", "literalpath"), [0]),
+1|"rni": (("path", "literalpath"), [0]), "rename": (("path", "literalpath"), [0]),
+1|"export-csv": (("path", "literalpath"), [0]), "epcsv": (("path", "literalpath"), [0]),
+1|"export-clixml": (("path", "literalpath"), [0]),
+1|"expand-archive": (("destinationpath",), [1]), "compress-archive": (("destinationpath",), [1]),
+1|"invoke-webrequest": (("outfile",), []), "iwr": (("outfile",), []),
+1|"invoke-restmethod": (("outfile",), []), "irm": (("outfile",), []),
+1|"curl": (("outfile",), []), "wget": (("outfile",), []),
+1|"start-bitstransfer": (("destination",), [1]),
+1|"set-acl": (("path", "literalpath"), [0]),
+0|}
+0|# Copie cmd.exe avec une seule source : la destination est le dossier courant.
+0|PS_DEFAULT_DEST = frozenset({"copy-item", "cpi", "copy", "cp", "xcopy", "robocopy",
+2|"expand-archive"})
+
+
+0|def _ps_targets(seg: fc.Segment) -> List[str]:
+1|spec = PS_WRITERS.get(seg.name)
+1|if spec is None:
+2|return []
+1|params, positions = spec
+1|named, positionals = fc.ps_params(seg.args, PS_VALUE_NAMES)
+1|targets = []
+1|for param in params:
+2|targets += named.get(param, [])
+1|if positions == "all":
+2|targets += positionals
+1|else:
+2|targets += [positionals[i] for i in positions if i < len(positionals)]
+2|if seg.name in PS_DEFAULT_DEST and len(positionals) == 1 and not named.get("destination") \
+4|and not named.get("destinationpath"):
+3|targets.append(".")
+1|if seg.name in ("new-item", "ni"):
+2|for name in named.get("name", []):
+3|bases = named.get("path", []) or positionals[:1] or ["."]
+3|targets += [base.rstrip("/\\") + "/" + name for base in bases]
+1|return targets
+
+
+0|# =============================================================================================
+0|# Décision
+0|# =============================================================================================
+
+0|def segment_targets(seg: fc.Segment) -> List[str]:
+1|"""Mots désignant ce que la commande écrirait. Lève Unknown ou Blocked."""
+1|targets = [t for op, t in seg.redirects
+3|if op in fc.WRITE_REDIRECT_OPS and not fc.is_fd_dup(op, t)]
+1|if seg.shell == "powershell":
+2|command_targets = _ps_targets(seg)
+2|known = seg.name in PS_WRITERS
+1|else:
+2|command_targets = _posix_targets(seg)
+2|known = bool(command_targets) or seg.name in ALL_OPERANDS or seg.name in COPY_LIKE
+1|if seg.via_xargs and known:
+2|raise Unknown("les fichiers visés par {} viennent de l'entrée standard (xargs)".format(seg.name))
+1|return targets + command_targets
+
+
+0|def path_problem(ctx: fc.Context, path: str) -> Optional[str]:
+1|"""Raison d'interdire l'écriture à `path` (chemin réel), ou None."""
+1|if ctx.in_temp(path):
+2|return None
+1|if not ctx.in_project(path):
+2|return "{} est hors du projet".format(path)
+1|if fc.is_within(path, os.path.join(ctx.project_dir, ".git")):
+2|return "{} est dans .git (réservé à git ; un hook git y serait exécuté)".format(path)
+1|if fc.is_within(path, os.path.join(ctx.project_dir, ".claude", "hooks")):
+2|# Les hooks de sécurité installés dans le projet ne doivent pas pouvoir être affaiblis
+2|# par Claude : seul « forge_tool.py install-hooks » les écrit (copie exacte du plugin).
+2|return ("{} est dans .claude/hooks (hooks de sécurité du projet ; pour les mettre à "
+0|"jour : forge_tool.py install-hooks)".format(path))
+1|if fc.is_within(path, os.path.join(ctx.project_dir, ".claude", "forge-quarantine")):
+2|# Skills externes en quarantaine (v0.4) : seul scripts/forge_quarantine.py y écrit, pour
+2|# que le scanner analyse exactement ce qui a été récupéré au commit figé.
+2|return ("{} est dans .claude/forge-quarantine (skills externes en quarantaine ; seul "
+3|"scripts/forge_quarantine.py y écrit : fetch, clean)".format(path))
+1|if fc.is_within(path, os.path.join(ctx.project_dir, ".claude", "forge-journal")):
+2|# Journal des actions sensibles (v0.5) : seuls les hooks y écrivent (forge_common,
+2|# section 5), pour que Claude ne puisse ni effacer ni réécrire la trace.
+2|return ("{} est dans .claude/forge-journal (journal des actions sensibles ; seuls les "
+3|"hooks de project-forge y écrivent)".format(path))
+1|return None
+
+
+0|# =============================================================================================
+0|# Zones protégées contenues dans une cible supprimée, déplacée ou dont les droits changent
+0|# =============================================================================================
+0|#
+0|# path_problem protège ce qui est DANS une zone. Mais supprimer, déplacer ou changer les droits
+0|# d'un dossier PARENT (« rm -rf .claude », « mv .claude x », « chmod 000 .claude ») atteint aussi
+0|# la zone : un hook rendu introuvable ne bloque plus rien (SECURITY.md, limite 6). Ces opérations
+0|# sont donc bloquées quand leur cible contient une zone protégée qui existe. Créer ou copier
+0|# dans un parent (« cp x .claude/ », « mkdir .claude/rules ») reste autorisé.
+
+0|PROTECTED_ZONES = ((".git",), (".claude", "hooks"), (".claude", "forge-quarantine"),
+2|(".claude", "forge-journal"))  # type: Tuple[Tuple[str, ...], ...]
+0|RM_LIKE = frozenset({"rm", "rmdir", "unlink", "shred"})
+0|PERMISSION_COMMANDS = frozenset({"chmod", "chown", "chgrp"})
+0|PS_REMOVERS = frozenset({"remove-item", "ri", "rm", "del", "erase", "rd", "rmdir"})
+0|PS_MOVERS = frozenset({"move-item", "mi", "move", "mv", "rename-item", "ren", "rni", "rename",
+2|"set-acl"})
+0|# find -delete : tests de nom simulés sur le contenu réel des zones ; les expressions que l'on ne
+0|# sait pas simuler (négation, regex, prune) sont jugées capables de tout supprimer.
+0|FIND_NAME_TESTS = frozenset({"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename"})
+0|FIND_OPAQUE = frozenset({"!", "-not", "-regex", "-iregex", "-prune"})
+0|FIND_WALK_LIMIT = 20000  # au-delà, la zone est jugée atteinte (prudence)
+
+
+0|def _move_sources(name: str, args: List[str]) -> List[str]:
+1|ops, named = fc.operands(args, COPY_LIKE[name])
+1|if named.get("-t") or named.get("--target-directory"):
+2|return ops
+1|return ops[:-1]
+
+
+0|def _git_removals(args: List[str]) -> List[str]:
+1|"""git rm (sauf --cached, qui garde les fichiers) et git mv : chemins retirés de leur place."""
+1|sub, rest, _dirs, _paths = fc.git_parse(args)
+1|ops = [arg for arg in rest if not arg.startswith("-")]
+1|if sub == "rm":
+2|return [] if "--cached" in rest else ops
+1|if sub == "mv":
+2|return ops[:-1]
+1|return []
+
+
+0|def removal_targets(seg: fc.Segment) -> List[str]:
+1|"""Mots désignant ce que la commande supprime, déplace ou dont elle change les droits
+1|(find -delete est traité à part : voir _find_problem)."""
+1|name, args = seg.name, seg.args
+1|if seg.shell == "powershell":
+2|if name not in PS_REMOVERS and name not in PS_MOVERS:
+3|return []
+2|named, positionals = fc.ps_params(args, PS_VALUE_NAMES)
+2|found = named.get("path", []) + named.get("literalpath", [])
+2|return found + (positionals if name in PS_REMOVERS else positionals[:1])
+1|if name in RM_LIKE:
+2|return fc.operands(args, ALL_OPERANDS[name])[0]
+1|if name in PERMISSION_COMMANDS:
+2|return _posix_targets(seg)
+1|if name == "mv" or (name == "rsync" and "--remove-source-files" in args):
+2|return [source for source in _move_sources(name, args) if not _remote(source)]
+1|if name == "git":
+2|return _git_removals(args)
+1|return []
+
+
+0|def _covers(path: str, zone: str) -> bool:
+1|"""Vrai si `path` désigne `zone` ou l'un de ses parents ; jokers (*, ?, […]) admis."""
+1|if not fc.has_glob(path):
+2|return fc.is_within(zone, path)
+1|pattern = fc.split_parts(os.path.normcase(path))
+1|parts = fc.split_parts(os.path.normcase(zone))
+1|if len(pattern) > len(parts):
+2|return False
+1|return all(fnmatch.fnmatchcase(part, wanted) for wanted, part in zip(pattern, parts))
+
+
+0|def _zones_inside(ctx: fc.Context, path: str) -> List[Tuple[str, ...]]:
+1|"""Zones protégées existantes atteintes si `path` est supprimé, déplacé ou modifié."""
+1|return [parts for parts in PROTECTED_ZONES
+2|if os.path.lexists(os.path.join(ctx.project_dir, *parts))
+2|and _covers(path, os.path.join(ctx.project_dir, *parts))]
+
+
+0|def _zone_reason(token: str, zones: List[Tuple[str, ...]]) -> str:
+1|return ("« {} » contient {} : supprimer, déplacer ou changer les droits d'un dossier qui "
+2|"contient une zone protégée est interdit".format(token, ", ".join("/".join(z) for z in zones)))
+
+
+0|def _walk(root: str) -> Iterator[str]:
+1|yield root
+1|for folder, dirs, files in os.walk(root):  # les liens symboliques ne sont pas suivis
+2|for entry in dirs + files:
+3|yield os.path.join(folder, entry)
+
+
+0|def _find_may_delete(expression: List[str], start: str, base: str, zone: str) -> bool:
+1|"""« find <start> <expression> -delete » pourrait-il supprimer un élément de `zone` ?"""
+1|if any(word in FIND_OPAQUE for word in expression):
+2|return True
+1|tests = [(word, expression[i + 1]) for i, word in enumerate(expression[:-1])
+2|if word in FIND_NAME_TESTS]
+1|if not tests:
+2|return True  # aucun filtre de nom : tout ce qui est sous <start> est supprimé
+1|prefix = start.rstrip("/\\") or "/"
+1|for count, path in enumerate(_walk(zone)):
+2|if count >= FIND_WALK_LIMIT:
+3|return True
+2|name = os.path.basename(path)
+2|shown = prefix + "/" + os.path.relpath(path, base).replace(os.sep, "/")
+2|for test, pattern in tests:
+3|subject = name if test in ("-name", "-iname") else shown
+3|if test.startswith("-i"):
+4|subject, pattern = subject.lower(), pattern.lower()
+3|if fnmatch.fnmatchcase(subject, pattern):
+4|return True
+1|return False
+
+
+0|def _find_problem(ctx: fc.Context, seg: fc.Segment) -> Optional[str]:
+1|starts, expression = fc.split_find_args(seg.args)
+1|if "-delete" not in expression:
+2|return None
+1|for start in starts or ["."]:
+2|base = ctx.resolve(start, seg.cwd)
+2|if base is None:
+3|return "cible indéterminable : « {} »".format(start)
+2|zones = [zone for zone in _zones_inside(ctx, base)
+3|if _find_may_delete(expression, start, base, os.path.join(ctx.project_dir, *zone))]
+2|if zones:
+3|return _zone_reason(start, zones)
+1|return None
+
+
+0|def removal_problem(ctx: fc.Context, seg: fc.Segment) -> Optional[str]:
+1|"""Raison d'interdire une suppression, un déplacement ou un changement de droits qui
+1|atteindrait une zone protégée par l'un de ses dossiers parents, ou None."""
+1|if seg.shell != "powershell" and seg.name == "find":
+2|return _find_problem(ctx, seg)
+1|for token in removal_targets(seg):
+2|if fc.is_device(token):
+3|continue
+2|path = ctx.resolve(token, seg.cwd)
+2|if path is None:
+3|return "cible indéterminable : « {} »".format(token)
+2|zones = _zones_inside(ctx, path)
+2|if zones:
+3|return _zone_reason(token, zones)
+1|return None
+
+
+0|def _allowed_zone(ctx: fc.Context) -> str:
+1|return "Zone autorisée : le projet ({}) et les dossiers temporaires ({}).".format(
+2|ctx.project_dir, ctx.temp_summary())
+
+
+0|def _shell_problem(ctx: fc.Context, seg: fc.Segment) -> Optional[str]:
+1|try:
+2|targets = segment_targets(seg)
+1|except Blocked as exc:
+2|return str(exc)
+1|except Unknown as exc:
+2|return "cible indéterminable : {}".format(exc)
+1|for token in targets:
+2|if fc.is_device(token) or fc.unquote(token) in ("/dev/null", "/dev/stdout", "/dev/stderr"):
+3|continue
+2|path = ctx.resolve(token, seg.cwd)
+2|if path is None:
+3|return ("cible indéterminable : « {} » (variable inconnue ou dossier courant "
+5|"inconnu après un cd)".format(token))
+2|reason = path_problem(ctx, path)
+2|if reason:
+3|detail = fc.describe_path(path)
+3|return "« {} » : {}{}".format(token, reason, " — " + detail if detail else "")
+1|return removal_problem(ctx, seg)
+
+
+0|def check(event: dict, ctx: fc.Context) -> Optional[str]:
+1|tool = event.get("tool_name")
+1|key = FILE_TOOLS.get(tool)
+1|if key is not None:
+2|raw = fc.tool_input(event).get(key)
+2|if not isinstance(raw, str) or not raw:
+3|raise fc.HookError("chemin de fichier absent ({})".format(key))
+2|path = ctx.resolve_literal(raw)
+2|reason = path_problem(ctx, path)
+2|if reason:
+3|return "Écriture bloquée ({} « {} ») : {}. {}".format(tool, raw, reason, _allowed_zone(ctx))
+2|return None
+1|segments = fc.shell_segments(event, ctx)
+1|if segments is None:
+2|return None  # outil sans écriture : rien à contrôler ici
+1|for seg in segments:
+2|reason = _shell_problem(ctx, seg)
+2|if reason:
+3|return "Écriture bloquée : « {} » — {}. {}".format(seg.text(), reason, _allowed_zone(ctx))
+1|return None
+
+
+0|if __name__ == "__main__":
+1|sys.exit(fc.run_hook(NAME, check))

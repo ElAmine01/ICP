@@ -16,6 +16,8 @@ Certains fichiers Python du plugin sont écrits ici dans un format où **chaque 
 | `fetch_allowlist.src` | `hooks/lib/fetch_allowlist.py` |
 | `test_fetch_allowlist.src` | `tests/test_fetch_allowlist.py` |
 | `test_journal.src` | `tests/test_journal.py` |
+| `confine_to_project.src` | `hooks/lib/confine_to_project.py` |
+| `test_hooks.src` | `tests/test_hooks.py` |
 
 ## Régénérer
 
