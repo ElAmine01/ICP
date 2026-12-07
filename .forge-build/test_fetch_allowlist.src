@@ -135,6 +135,18 @@
 3|with self.subTest(url):
 4|self.assertEqual(self.run_case(fetch(url, SCOUT))[0], BLOCK)
 1|
+1|def test_format_du_modele_profile(self):
+2|"""Modèle profile.md : une ligne [skills.catalogues] par catalogue, colonnes Id | Catalogue | URL | …"""
+2|self.write_profile("# Profil\n\n| Id | Catalogue | URL | Ajouté le | Source |\n|---|---|---|---|---|\n"
+4|"| [skills.catalogues] | anthropics | https://github.com/anthropics/skills | 2026-12-07 | entretien |\n"
+4|"| [skills.catalogues] | equipe | https://gitlab.com/team/catalog | 2026-12-07 | entretien |\n")
+2|for url in ("https://github.com/anthropics/skills/tree/main",
+4|"https://api.github.com/repos/anthropics/skills/git/trees/" + "a" * 40,
+4|"https://gitlab.com/team/catalog/-/raw/main/README.md"):
+3|with self.subTest(url):
+4|self.assertEqual(self.run_case(fetch(url, SCOUT))[0], ALLOW)
+2|self.assertEqual(self.run_case(fetch("https://github.com/anthropics/autre", SCOUT))[0], BLOCK)
+1|
 1|def test_echec_ferme(self):
 2|bad = [
 3|("url-absente", {"tool_name": "WebFetch", "tool_input": {"prompt": "x"}, "agent_id": "a", "agent_type": SCOUT}),

@@ -19,11 +19,12 @@ sys.path.insert(0, os.path.join(ROOT, "hooks", "lib"))
 
 import model_router  # noqa: E402
 
-# Composants actifs en v0.3, et composants encore à l'état de squelette.
+# Composants actifs en v0.4, et composants encore à l'état de squelette.
 ACTIVE = {"agents/analyst.md", "agents/explorer.md", "agents/reviewer.md", "agents/generator.md",
-        "skills/init/SKILL.md", "skills/interview/SKILL.md", "skills/generate/SKILL.md"}
-SKELETONS = {"agents/scout.md", "agents/security.md",
-            "skills/research/SKILL.md", "skills/audit/SKILL.md"}
+        "agents/scout.md", "agents/security.md",
+        "skills/init/SKILL.md", "skills/interview/SKILL.md", "skills/generate/SKILL.md",
+        "skills/research/SKILL.md"}
+SKELETONS = {"skills/audit/SKILL.md"}
 SKELETON_MARK = "Statut actuel : v0.1 (non disponible)"
 
 ID_RE = re.compile(r"^\|\s*\[([a-z_]+\.[a-z_]+)\]\s*\|", re.M)

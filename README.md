@@ -13,7 +13,7 @@ Configurer Claude Code pour un projet, c'est s'y retrouver parmi des centaines d
 2. **Interroge** l'utilisateur, uniquement sur ce que l'analyse n'a pas permis de trouver.
 3. **Propose un plan** où chaque élément est justifié par l'analyse ou par une réponse de l'entretien.
 4. **Génère** une configuration sur mesure : `CLAUDE.md`, `.claude/settings.json`, rules, skills, agents et hooks.
-5. **Recherche** si besoin des skills externes dans les catalogues que **vous** choisissez, les vérifie (scanner déterministe + agent `security`), puis les **adapte** à votre projet, qu'il soit web, mobile ou de niche (commit figé + empreinte).
+5. **Recherche** si besoin des skills externes dans les catalogues que **vous** choisissez, les vérifie ([SkillSpector](https://github.com/NVIDIA/SkillSpector) de NVIDIA + scanner de project-forge + agent `security`), puis les **adapte** à votre projet, qu'il soit web, mobile ou de niche (commit figé + empreinte).
 6. **Apprend** de ses erreurs grâce à un fichier de leçons versionné.
 
 Objectif : un Claude aussi autonome que possible, **sans jamais sacrifier la sécurité**, dans un dépôt propre et maintenable. Détails dans [VISION.md](VISION.md).
@@ -24,7 +24,7 @@ Objectif : un Claude aussi autonome que possible, **sans jamais sacrifier la sé
 - **Des hooks déterministes plutôt que des consignes.** Ce qui doit toujours s'appliquer passe par un hook testé.
 - **Le moindre privilège.** Chaque agent n'a que les outils dont il a besoin.
 - **Le bon modèle pour chaque tâche.** Claude orchestre et délègue : Haiku fait l'inventaire des fichiers, Sonnet analyse et rédige, Opus examine les contenus externes potentiellement hostiles. Un hook (`model-router`, v0.2) fait respecter cette répartition.
-- **Générer plutôt que télécharger.** Les sources externes passent par `registry/allowlist.json`.
+- **Générer plutôt que télécharger.** Un skill externe n'est jamais copié : il est vérifié, puis réécrit pour le projet.
 - **Peu mais juste.** Chaque fichier généré répond à un besoin réel.
 - **Une mémoire protégée.** Les leçons ne viennent que de l'utilisateur et des échecs constatés.
 - **L'honnêteté.** Aucun système n'empêche totalement l'injection de prompt : voir [SECURITY.md](SECURITY.md).
@@ -54,7 +54,19 @@ Ils sont couverts par des tests automatiques (cas bloqués, autorisés, contourn
 5. **Génération** de `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md` et `.claude/lessons.md`. En v0.3, l'agent `generator` (sonnet) écrit aussi les règles, skills et agents sur mesure du plan ; `scripts/forge_tool.py` copie au besoin les hooks dans le projet, inventorie tout dans `forge.lock.json` avec les empreintes SHA-256, puis contrôle la configuration.
 6. **Relecture** par l'agent `reviewer`.
 
-Les agents `scout` et `security` et les skills `research` et `audit` restent des squelettes (v0.4 et v0.5). Voir [VISION.md](VISION.md), section 6.
+### Skills externes (v0.4) — skill `research`
+
+Si vous l'acceptez pendant l'entretien (`[autonomie.skills_externes]` = ask) et indiquez des catalogues (dépôts Git HTTPS), `init` cherche des skills adaptés **après** la configuration de base :
+
+1. `forge_quarantine.py resolve` fige le commit du catalogue (git, jamais une page web).
+2. L'agent `scout` (haiku) en fait l'inventaire (métadonnées seulement) ; vous choisissez parmi 3 candidats au plus, ou « générer sur mesure », ou rien.
+3. `forge_quarantine.py fetch` récupère le skill en quarantaine au commit figé ; `scan` lance **SkillSpector** (analyse principale) puis le scanner de project-forge (filet).
+4. L'agent `security` (opus) relit le skill, en priorité les passages que SkillSpector n'a pas pu vérifier.
+5. Le skill est **réécrit** pour votre projet par `generator`, relu par `reviewer`, puis inscrit dans `forge.lock.json` par `forge_tool.py adopt` après votre accord.
+
+**Prérequis** : SkillSpector installé et dans le `PATH`, par exemple `uv tool install --python 3.13 git+https://github.com/NVIDIA/skillspector.git` (ou un venv Python 3.12+). Sans lui, aucun skill externe n'est ajouté ; le reste de `init` fonctionne normalement.
+
+Le skill `audit` reste un squelette (v0.5). Voir [VISION.md](VISION.md), section 6.
 
 ## Installation
 

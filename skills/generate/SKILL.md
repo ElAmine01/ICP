@@ -11,7 +11,7 @@ allowed-tools: Read, Grep, Glob
   Modèles : ${CLAUDE_PLUGIN_ROOT}/skills/generate/templates/
     CLAUDE.md, settings.base.json, profile.md, lessons.md, rule.md, skill.md, agent.md,
     forge.lock.json (forme de référence ; le fichier réel est écrit par forge_tool.py).
-  Opérations déterministes : ${CLAUDE_PLUGIN_ROOT}/scripts/forge_tool.py (install-hooks, lock, check).
+  Opérations déterministes : ${CLAUDE_PLUGIN_ROOT}/scripts/forge_tool.py (install-hooks, lock, check, adopt).
 -->
 
 # Génération (skill `generate`)
@@ -34,7 +34,7 @@ allowed-tools: Read, Grep, Glob
 | `.claude/hooks/` | `forge_tool.py install-hooks` | copie exacte des hooks du plugin |
 | `.claude/forge.lock.json` | `forge_tool.py lock` | inventaire et empreintes SHA-256 |
 
-Les skills externes (v0.4) ne sont pas générés ici.
+Les skills externes ne sont pas récupérés ici : c'est le rôle du skill `research`. `generate` intervient seulement pour les **adapter** (section « Adapter un skill externe »).
 
 ## Déroulé
 
@@ -85,8 +85,8 @@ Règles fixes, quelles que soient les réponses :
 
 - Les niveaux *libre* (lire, chercher, tester) sont toujours autorisés, et les règles `deny` de base ne sont jamais retirées.
 - Aucune action *sensible* ne va dans `allow` ; aucune action *irréversible* ailleurs que dans `deny`.
-- `[autonomie.skills_externes]` n'a pas d'effet sur `settings.json` (v0.4).
-- `forge_tool.py` (install-hooks, lock, check) est lancé par toi, avec l'accord habituel de l'utilisateur ; ne pas l'ajouter dans `allow`.
+- `[autonomie.skills_externes]` n'a pas d'effet sur `settings.json` : la recherche passe par le skill `research`, et le réseau de l'agent `scout` est contrôlé par le hook `fetch-allowlist`.
+- `forge_tool.py` (install-hooks, lock, check, adopt) et `forge_quarantine.py` sont lancés par toi, avec l'accord habituel de l'utilisateur ; ne pas l'ajouter dans `allow`.
 
 **Hooks de sécurité.** Deux options, à présenter dans le plan :
 
@@ -98,6 +98,14 @@ Règles fixes, quelles que soient les réponses :
 Avec les deux (plugin activé et hooks copiés), chaque action est contrôlée deux fois par les mêmes règles : c'est sans danger. `model-router` n'est jamais copié : il ne concerne que les agents du plugin. Les hooks copiés sont protégés par `confine-to-project` : seul `install-hooks` peut les mettre à jour, jamais une écriture de Claude.
 
 **Fusion avec un `settings.json` existant.** Garder toutes les clés et règles de l'utilisateur ; ajouter les règles calculées ; si une règle de l'utilisateur contredit une règle fixe (par exemple `allow` sur `Bash(git push --force*)`), ne pas la supprimer d'office : la signaler et demander. Le JSON produit doit rester valide.
+
+## Adapter un skill externe
+
+Appelé par le skill `research` (étape 7), après l'analyse automatique et l'agent `security`, et avec l'accord de l'utilisateur.
+
+1. Lancer l'agent `project-forge:generator` en **mode adaptation** avec : le dossier `.claude/forge-quarantine/<catalogue>--<skill>/`, le rapport de `security`, le nom du skill à écrire, `.claude/profile.md` et le résumé de l'analyse.
+2. Le skill est **réécrit** dans `.claude/skills/<nom>/SKILL.md` : vraies commandes du projet, permissions minimales, rien de la liste « à ne pas reprendre ».
+3. Rendre la main à `research` : relecture par le `reviewer`, accord de l'utilisateur, puis `forge_tool.py adopt` (jamais `lock` seul pour un skill adapté : il l'inscrirait comme « généré »).
 
 ## Règles
 
@@ -113,4 +121,4 @@ Avec les deux (plugin activé et hooks copiés), chaque action est contrôlée d
 - Modifier un `.claude/lessons.md` existant.
 - Écrire dans `.claude/hooks/` autrement que par `forge_tool.py install-hooks`.
 - Écrire `.claude/forge.lock.json` à la main.
-- Installer un skill externe (réservé au skill `research`, v0.4).
+- Récupérer ou installer un skill externe hors du skill `research`, ou inscrire un skill adapté autrement que par `forge_tool.py adopt`.

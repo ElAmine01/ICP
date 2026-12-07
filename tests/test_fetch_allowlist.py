@@ -135,6 +135,18 @@ class FetchAllowlistTest(unittest.TestCase):
             with self.subTest(url):
                 self.assertEqual(self.run_case(fetch(url, SCOUT))[0], BLOCK)
     
+    def test_format_du_modele_profile(self):
+        """Modèle profile.md : une ligne [skills.catalogues] par catalogue, colonnes Id | Catalogue | URL | …"""
+        self.write_profile("# Profil\n\n| Id | Catalogue | URL | Ajouté le | Source |\n|---|---|---|---|---|\n"
+                "| [skills.catalogues] | anthropics | https://github.com/anthropics/skills | 2026-12-07 | entretien |\n"
+                "| [skills.catalogues] | equipe | https://gitlab.com/team/catalog | 2026-12-07 | entretien |\n")
+        for url in ("https://github.com/anthropics/skills/tree/main",
+                "https://api.github.com/repos/anthropics/skills/git/trees/" + "a" * 40,
+                "https://gitlab.com/team/catalog/-/raw/main/README.md"):
+            with self.subTest(url):
+                self.assertEqual(self.run_case(fetch(url, SCOUT))[0], ALLOW)
+        self.assertEqual(self.run_case(fetch("https://github.com/anthropics/autre", SCOUT))[0], BLOCK)
+    
     def test_echec_ferme(self):
         bad = [
             ("url-absente", {"tool_name": "WebFetch", "tool_input": {"prompt": "x"}, "agent_id": "a", "agent_type": SCOUT}),

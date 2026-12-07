@@ -19,11 +19,12 @@
 0|
 0|import model_router  # noqa: E402
 0|
-0|# Composants actifs en v0.3, et composants encore à l'état de squelette.
+0|# Composants actifs en v0.4, et composants encore à l'état de squelette.
 0|ACTIVE = {"agents/analyst.md", "agents/explorer.md", "agents/reviewer.md", "agents/generator.md",
-2|"skills/init/SKILL.md", "skills/interview/SKILL.md", "skills/generate/SKILL.md"}
-0|SKELETONS = {"agents/scout.md", "agents/security.md",
-3|"skills/research/SKILL.md", "skills/audit/SKILL.md"}
+2|"agents/scout.md", "agents/security.md",
+2|"skills/init/SKILL.md", "skills/interview/SKILL.md", "skills/generate/SKILL.md",
+2|"skills/research/SKILL.md"}
+0|SKELETONS = {"skills/audit/SKILL.md"}
 0|SKELETON_MARK = "Statut actuel : v0.1 (non disponible)"
 0|
 0|ID_RE = re.compile(r"^\|\s*\[([a-z_]+\.[a-z_]+)\]\s*\|", re.M)
