@@ -20,6 +20,8 @@
 0|        « xargs », « find -exec »…
 0|  3. Arguments      : lecture des options (POSIX, PowerShell, git).
 0|  4. Point d'entrée : evaluate_event / run_hook appliquent le contrat ci-dessus.
+0|  5. Journal        : trace des blocages et des actions sensibles autorisées (v0.5), dans
+0|        <projet>/.claude/forge-journal/. Le journal ne décide de rien.
 
 0|L'analyse est volontairement prudente : en cas de doute, elle bloque. Elle reste heuristique :
 0|voir SECURITY.md, section « Ce qui n'est PAS protégé ».
@@ -35,6 +37,7 @@
 0|import subprocess
 0|import sys
 0|import tempfile
+0|import time
 0|from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 0|EXIT_ALLOW = 0
@@ -1109,4 +1112,228 @@
 1|code, message = evaluate(name, check, raw)
 1|if message:
 2|_emit(message)
+1|record_decision(name, code, message, raw)
 1|return code
+
+
+0|# =============================================================================
+0|# 5. Journal des actions sensibles (v0.5)
+0|# =============================================================================
+0|#
+0|# Le journal garde une trace pour l'utilisateur et le skill `audit` ; il ne décide de rien.
+0|# Toute erreur d'écriture est ignorée : la décision du hook reste exactement la même.
+0|# Emplacement : <projet>/.claude/forge-journal/journal.jsonl, seulement si <projet>/.claude
+0|# existe déjà. Le dossier contient son propre .gitignore (« * ») : il n'est jamais versionné.
+0|# Une ligne JSON par décision : date (UTC), hook, decision (bloquée | autorisée), outil, cible,
+0|# raison (blocage) ou categories (action sensible autorisée), session et agent si connus.
+
+0|JOURNAL_DIR = os.path.join(".claude", "forge-journal")
+0|JOURNAL_FILE = "journal.jsonl"
+0|JOURNAL_ARCHIVE = "journal.1.jsonl"  # une seule archive : la précédente est remplacée
+0|JOURNAL_MAX_BYTES = 512 * 1024
+0|JOURNAL_FIELD_LIMIT = 300
+0|MASK = "[masqué]"
+
+0|# Secrets reconnaissables à leur forme : masqués en entier.
+0|_SECRET_PATTERNS = [
+1|re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S),
+1|re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}"),
+1|re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),
+1|re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
+1|re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
+1|re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"),
+1|re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),  # jeton JWT
+0|]
+0|# Identifiants dans une adresse (https://utilisateur:motdepasse@hote).
+0|_URL_CREDENTIALS_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@")
+0|# En-tête d'authentification (Bearer, Basic).
+0|_AUTH_HEADER_RE = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
+0|# Option de commande suivie d'un secret : --password X, --token=X…
+0|_SECRET_OPTION_RE = re.compile(r"(?i)(--?(?:password|passwd|token|secret|api-?key)[ =])(\S+)")
+0|# « clé=valeur » ou « clé: valeur » dont la clé évoque un secret : seule la valeur est masquée.
+0|_SECRET_ASSIGN_RE = re.compile(
+1|r"(?i)((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|auth)"
+1|r"[A-Za-z0-9_-]*[\"']?\s*[:=]\s*[\"']?)([^\s\"'&;,]+)")
+
+
+0|def redact(text: str) -> str:
+1|"""Masque les secrets reconnaissables de `text`. Heuristique : voir SECURITY.md."""
+1|for pattern in _SECRET_PATTERNS:
+2|text = pattern.sub(MASK, text)
+1|text = _URL_CREDENTIALS_RE.sub(r"\1" + MASK + "@", text)
+1|text = _AUTH_HEADER_RE.sub(r"\1 " + MASK, text)
+1|text = _SECRET_OPTION_RE.sub(r"\1" + MASK, text)
+1|text = _SECRET_ASSIGN_RE.sub(r"\1" + MASK, text)
+1|return text
+
+
+0|def _clip(text: str) -> str:
+1|"""Masque puis tronque : dans cet ordre, une coupure ne peut pas laisser passer un secret."""
+1|return short(redact(text), JOURNAL_FIELD_LIMIT)
+
+
+0|# --- actions sensibles (VISION.md, section 3) ---------------------------------
+
+0|# Installateurs : commande -> sous-commandes qui installent (None : la commande installe toujours).
+0|_INSTALLERS = {
+1|"pip": {"install", "download"}, "pip3": {"install", "download"}, "pipx": {"install", "run"},
+1|"uv": {"add", "pip", "sync", "tool"}, "poetry": {"add", "install"}, "pdm": {"add", "install"},
+1|"npm": {"install", "i", "add", "ci", "exec"}, "pnpm": {"install", "i", "add", "dlx"},
+1|"yarn": {"add", "install", "dlx"}, "bun": {"add", "install", "i", "x"},
+1|"npx": None, "bunx": None, "cargo": {"add", "install"}, "gem": {"install"},
+1|"bundle": {"add", "install"}, "go": {"get", "install"}, "composer": {"require", "install"},
+1|"apt": {"install"}, "apt-get": {"install"}, "dnf": {"install"}, "yum": {"install"},
+1|"brew": {"install"}, "choco": {"install"}, "winget": {"install"}, "scoop": {"install"},
+1|"install-module": None, "install-package": None,
+0|}
+0|_NETWORK_COMMANDS = frozenset({"curl", "wget", "invoke-webrequest", "iwr", "invoke-restmethod",
+1|"irm", "ssh", "scp", "sftp", "rsync", "ftp", "nc", "ncat"})
+0|_GIT_NETWORK = frozenset({"clone", "fetch", "pull", "push", "ls-remote", "submodule"})
+0|_WEB_TOOLS = frozenset({"WebFetch", "WebSearch"})
+
+0|# Un seul hook consigne les actions sensibles autorisées, pour éviter les doublons :
+0|# block-destructive voit toutes les commandes shell, fetch-allowlist tous les accès web.
+0|_SENSITIVE_OWNERS = {
+1|"block-destructive": frozenset(SHELL_TOOLS),
+1|"fetch-allowlist": _WEB_TOOLS,
+0|}
+
+
+0|def _first_word(args: Sequence[str]) -> str:
+1|for arg in args:
+2|if not arg.startswith("-"):
+3|return arg.lower()
+1|return ""
+
+
+0|def _segment_category(seg: Segment) -> Optional[str]:
+1|"""Catégorie sensible d'une commande simple (reseau, dependance, adoption-skill) ou None."""
+1|name, args = seg.name, list(seg.args)
+1|words = [command_name(arg) for arg in args]
+1|if "forge_tool.py" in words and "adopt" in words:
+2|return "adoption-skill"
+1|if "forge_quarantine.py" in words and "fetch" in words:
+2|return "reseau"
+1|if (name.startswith("python") or name == "py") and "-m" in args:
+2|index = args.index("-m")
+2|if index + 1 < len(args):
+3|name, args = command_name(args[index + 1]), args[index + 2:]
+1|if name in _INSTALLERS:
+2|subcommands = _INSTALLERS[name]
+2|if subcommands is None or _first_word(args) in subcommands:
+3|return "dependance"
+1|if name in _NETWORK_COMMANDS:
+2|return "reseau"
+1|if name == "git" and git_parse(args)[0] in _GIT_NETWORK:
+2|return "reseau"
+1|return None
+
+
+0|def sensitive_categories(event: dict, ctx: Context) -> List[str]:
+1|"""Catégories sensibles d'une action, sans doublon et dans l'ordre d'apparition."""
+1|if event.get("tool_name") in _WEB_TOOLS:
+2|return ["reseau"]
+1|found = []  # type: List[str]
+1|for seg in shell_segments(event, ctx) or []:
+2|category = _segment_category(seg)
+2|if category and category not in found:
+3|found.append(category)
+1|return found
+
+
+0|# --- écriture -----------------------------------------------------------------
+
+0|_TARGET_KEYS = ("command", "file_path", "notebook_path", "path", "url", "query", "pattern")
+
+
+0|def _event_target(event: dict) -> str:
+1|"""Ce que l'action vise : commande, fichier, adresse, ou agent lancé."""
+1|data = event.get("tool_input")
+1|if not isinstance(data, dict):
+2|return ""
+1|if event.get("tool_name") in ("Agent", "Task"):
+2|return " · ".join(str(data[key]) for key in ("subagent_type", "model", "description")
+3|if isinstance(data.get(key), str) and data[key])
+1|for key in _TARGET_KEYS:
+2|value = data.get(key)
+2|if isinstance(value, str) and value:
+3|return value
+1|return ""
+
+
+0|def journal_entry(name: str, decision: str, event: dict, reason: str = "",
+2|categories: Sequence[str] = ()) -> dict:
+1|"""Une ligne du journal. Tout texte venant de l'événement est masqué puis tronqué."""
+1|entry = {
+2|"date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+2|"hook": name,
+2|"decision": decision,
+2|"outil": short(str(event.get("tool_name") or "?"), 60),
+2|"cible": _clip(_event_target(event)),
+1|}
+1|if reason:
+2|entry["raison"] = _clip(reason)
+1|if categories:
+2|entry["categories"] = list(categories)
+1|for key, field in (("session_id", "session"), ("agent_type", "agent")):
+2|value = event.get(key)
+2|if isinstance(value, str) and value:
+3|entry[field] = short(value, 80)
+1|return entry
+
+
+0|def write_journal(project_dir: str, entry: dict) -> bool:
+1|"""Ajoute `entry` au journal du projet. Ne lève jamais d'exception ; renvoie True si écrit."""
+1|try:
+2|claude_dir = os.path.join(project_dir, ".claude")
+2|if os.path.islink(claude_dir) or not os.path.isdir(claude_dir):
+3|return False  # projet non initialisé (ou .claude piégé) : rien n'est créé
+2|folder = os.path.join(project_dir, JOURNAL_DIR)
+2|if os.path.islink(folder):
+3|return False  # un lien pourrait faire écrire hors du projet
+2|if not os.path.isdir(folder):
+3|os.mkdir(folder)
+2|ignore = os.path.join(folder, ".gitignore")
+2|if not os.path.lexists(ignore):
+3|with open(ignore, "w", encoding="utf-8", newline="\n") as handle:
+4|handle.write("# Journal local de project-forge : jamais versionné.\n*\n")
+2|path = os.path.join(folder, JOURNAL_FILE)
+2|if os.path.islink(path):
+3|return False
+2|if os.path.isfile(path) and os.path.getsize(path) >= JOURNAL_MAX_BYTES:
+3|archive = os.path.join(folder, JOURNAL_ARCHIVE)
+3|if os.path.islink(archive):
+4|return False
+3|os.replace(path, archive)
+2|line = json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n"
+2|with open(path, "a", encoding="utf-8", newline="\n") as handle:
+3|handle.write(line)
+2|return True
+1|except Exception:  # le journal ne doit jamais changer la décision du hook
+2|return False
+
+
+0|def record_decision(name: str, code: int, message: str, raw: bytes) -> bool:
+1|"""Consigne un blocage, ou une action sensible autorisée par le hook qui en a la charge.
+1|N'échoue jamais ; renvoie True si une ligne a été écrite."""
+1|try:
+2|try:
+3|event = json.loads(raw.decode("utf-8-sig"))
+2|except Exception:
+3|event = None
+2|if not isinstance(event, dict):
+3|event = {}  # événement illisible : le blocage est tout de même consigné
+2|ctx = Context.from_event(event)
+2|if code != EXIT_ALLOW:
+3|prefix = "[project-forge · {}] ".format(name)
+3|reason = message[len(prefix):] if message.startswith(prefix) else message
+3|return write_journal(ctx.project_dir, journal_entry(name, "bloquée", event, reason=reason))
+2|if event.get("tool_name") not in _SENSITIVE_OWNERS.get(name, ()):
+3|return False
+2|categories = sensitive_categories(event, ctx)
+2|if not categories:
+3|return False
+2|return write_journal(ctx.project_dir, journal_entry(name, "autorisée", event,
+3|categories=categories))
+1|except Exception:  # projet inconnu, commande illisible… : rien à consigner
+2|return False

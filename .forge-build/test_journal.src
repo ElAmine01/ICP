@@ -1,0 +1,261 @@
+0|# -*- coding: utf-8 -*-
+0|"""
+0|Tests du journal des actions sensibles (forge_common, section 5 ; v0.5).
+
+0|Lancement : bash tests/run.sh   (ou : python -m unittest discover -s tests -v)
+
+0|Le journal ne décide de rien : ces tests vérifient qu'il consigne les blocages et les actions
+0|sensibles autorisées, qu'il masque les secrets, qu'il ne sort jamais du projet, et surtout
+0|qu'un journal impossible à écrire ne change pas la décision du hook.
+0|Les faux secrets sont assemblés à l'exécution : aucun ne figure tel quel dans le dépôt.
+0|"""
+0|from __future__ import annotations
+
+0|import io
+0|import json
+0|import os
+0|import shutil
+0|import sys
+0|import tempfile
+0|import unittest
+0|from unittest import mock
+
+0|ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+0|sys.path.insert(0, os.path.join(ROOT, "hooks", "lib"))
+
+0|import forge_common as fc  # noqa: E402
+0|import block_destructive  # noqa: E402
+
+0|BLOCK, ALLOW = fc.EXIT_BLOCK, fc.EXIT_ALLOW
+
+
+0|class JournalCase(unittest.TestCase):
+1|def setUp(self):
+2|self.tmp = tempfile.mkdtemp(prefix="forge_journal_")
+2|self.addCleanup(shutil.rmtree, self.tmp, True)
+2|self.project = fc.real_path(os.path.join(self.tmp, "projet"))
+2|os.makedirs(os.path.join(self.project, ".claude"))
+2|patcher = mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": self.project})
+2|patcher.start()
+2|self.addCleanup(patcher.stop)
+
+1|def folder(self, *parts):
+2|return os.path.join(self.project, ".claude", "forge-journal", *parts)
+
+1|def entries(self):
+2|path = self.folder("journal.jsonl")
+2|if not os.path.exists(path):
+3|return []
+2|with open(path, encoding="utf-8") as handle:
+3|return [json.loads(line) for line in handle if line.strip()]
+
+1|def event(self, command, tool="Bash"):
+2|return {"tool_name": tool, "tool_input": {"command": command}, "cwd": self.project,
+3|"session_id": "s-1"}
+
+1|def run_hook(self, module, event):
+2|"""Lance run_hook comme Claude Code : événement sur stdin, message sur stderr."""
+2|raw = json.dumps(event).encode("utf-8")
+2|stdin = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8")
+2|stderr = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+2|with mock.patch.object(sys, "stdin", stdin), mock.patch.object(sys, "stderr", stderr):
+3|return fc.run_hook(module.NAME, module.check)
+
+
+0|class RecordTest(JournalCase):
+1|def test_block_is_recorded(self):
+2|code = self.run_hook(block_destructive, self.event("git push --force origin main"))
+2|self.assertEqual(code, BLOCK)
+2|entries = self.entries()
+2|self.assertEqual(len(entries), 1)
+2|entry = entries[0]
+2|self.assertEqual(entry["decision"], "bloquée")
+2|self.assertEqual(entry["hook"], "block-destructive")
+2|self.assertEqual(entry["outil"], "Bash")
+2|self.assertEqual(entry["session"], "s-1")
+2|self.assertIn("push --force", entry["cible"])
+2|self.assertTrue(entry["raison"])
+2|self.assertFalse(entry["raison"].startswith("[project-forge"))
+2|self.assertRegex(entry["date"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+1|def test_sensitive_allowed_is_recorded(self):
+2|code = self.run_hook(block_destructive, self.event("pip install requests"))
+2|self.assertEqual(code, ALLOW)
+2|entries = self.entries()
+2|self.assertEqual(len(entries), 1)
+2|self.assertEqual(entries[0]["decision"], "autorisée")
+2|self.assertEqual(entries[0]["categories"], ["dependance"])
+2|self.assertNotIn("raison", entries[0])
+
+1|def test_ordinary_action_is_not_recorded(self):
+2|for command in ("git status", "ls -la", "python -m unittest discover -s tests"):
+3|with self.subTest(command=command):
+4|self.assertEqual(self.run_hook(block_destructive, self.event(command)), ALLOW)
+2|self.assertEqual(self.entries(), [])
+2|self.assertFalse(os.path.exists(self.folder()))
+
+1|def test_only_the_owner_records_allowed_actions(self):
+2|raw = json.dumps(self.event("pip install requests")).encode("utf-8")
+2|for name in ("protect-secrets", "confine-to-project", "model-router", "fetch-allowlist"):
+3|with self.subTest(hook=name):
+4|self.assertFalse(fc.record_decision(name, ALLOW, "", raw))
+2|self.assertTrue(fc.record_decision("block-destructive", ALLOW, "", raw))
+2|self.assertEqual(len(self.entries()), 1)
+
+1|def test_web_access_is_recorded_by_fetch_allowlist(self):
+2|event = {"tool_name": "WebFetch", "tool_input": {"url": "https://example.com/a", "prompt": "x"},
+3|"cwd": self.project}
+2|raw = json.dumps(event).encode("utf-8")
+2|self.assertFalse(fc.record_decision("block-destructive", ALLOW, "", raw))
+2|self.assertTrue(fc.record_decision("fetch-allowlist", ALLOW, "", raw))
+2|entry = self.entries()[0]
+2|self.assertEqual((entry["outil"], entry["cible"], entry["categories"]),
+3|("WebFetch", "https://example.com/a", ["reseau"]))
+
+1|def test_unreadable_event_block_is_recorded(self):
+2|message = "[project-forge · block-destructive] entrée illisible"
+2|self.assertTrue(fc.record_decision("block-destructive", BLOCK, message, b"pas du json"))
+2|entry = self.entries()[0]
+2|self.assertEqual((entry["outil"], entry["raison"]), ("?", "entrée illisible"))
+
+1|def test_each_line_is_json(self):
+2|for command in ("pip install a", "npm ci", "git clone https://example.com/r.git"):
+3|self.run_hook(block_destructive, self.event(command))
+2|with open(self.folder("journal.jsonl"), encoding="utf-8") as handle:
+3|lines = handle.read().splitlines()
+2|self.assertEqual(len(lines), 3)
+2|for line in lines:
+3|self.assertIsInstance(json.loads(line), dict)
+
+
+0|class CategoriesTest(JournalCase):
+1|CASES = [
+2|("python -m pip install x", "Bash", ["dependance"]),
+2|("py -m pip install x", "PowerShell", ["dependance"]),
+2|("npm ci", "Bash", ["dependance"]),
+2|("npx create-thing app", "Bash", ["dependance"]),
+2|("cargo add serde", "Bash", ["dependance"]),
+2|("winget install Git.Git", "PowerShell", ["dependance"]),
+2|("npm run build", "Bash", []),
+2|("pip list", "Bash", []),
+2|("git clone https://example.com/r.git", "Bash", ["reseau"]),
+2|("git -C sub pull", "Bash", ["reseau"]),
+2|("git commit -m x", "Bash", []),
+2|("curl -sS https://example.com", "Bash", ["reseau"]),
+2|("Invoke-WebRequest https://example.com", "PowerShell", ["reseau"]),
+2|("python scripts/forge_tool.py adopt --id x", "Bash", ["adoption-skill"]),
+2|("python scripts/forge_quarantine.py fetch --id x", "Bash", ["reseau"]),
+2|("pip install a; curl https://example.com; pip install b", "Bash", ["dependance", "reseau"]),
+2|("cd sub && npm install", "Bash", ["dependance"]),
+1|]
+
+1|def test_categories(self):
+2|ctx = fc.Context(self.project)
+2|for command, tool, expected in self.CASES:
+3|with self.subTest(command=command):
+4|self.assertEqual(fc.sensitive_categories(self.event(command, tool), ctx), expected)
+
+1|def test_web_tools(self):
+2|ctx = fc.Context(self.project)
+2|for tool in ("WebFetch", "WebSearch"):
+3|event = {"tool_name": tool, "tool_input": {"query": "q"}}
+3|self.assertEqual(fc.sensitive_categories(event, ctx), ["reseau"])
+
+
+0|class RedactTest(unittest.TestCase):
+1|def secrets(self):
+2|"""(texte, secret qui ne doit plus apparaître) ; assemblés ici pour ne rien versionner."""
+2|key = "sk-" + "a1B2" * 6
+2|github = "gh" + "p_" + "Zy9" * 12
+2|aws = "AK" + "IA" + "Q" * 16
+2|slack = "xo" + "xb-" + "1234567890-abc"
+2|jwt = "ey" + "J" + "h" * 10 + "." + "p" * 12 + "." + "s" * 12
+2|pem = "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIB" + "x" * 30 + "\n-----END RSA PRIVATE KEY-----"
+2|return [
+3|("export OPENAI=" + key, key),
+3|("git push https://" + github + "@github.com/o/r", github),
+3|("aws configure set aws_access_key_id " + aws, aws),
+3|("curl -H 'Authorization: " + slack + "'", slack),
+3|("curl -H 'Authorization: Bearer " + "T0k3n" * 4 + "'", "T0k3n" * 4),
+3|("git clone https://moi:" + "MotDePasse42" + "@example.com/r.git", "MotDePasse42"),
+3|("mysql --password=" + "Tr3sS3cret", "Tr3sS3cret"),
+3|("mysql --password " + "Tr3sS3cret", "Tr3sS3cret"),
+3|("export API_KEY=" + "zz99zz99zz", "zz99zz99zz"),
+3|("$env:GITHUB_TOKEN = \"" + "abcdef123456" + "\"", "abcdef123456"),
+3|("{\"client_secret\": \"" + "q1w2e3r4t5" + "\"}", "q1w2e3r4t5"),
+3|("echo " + jwt, jwt),
+3|("cat <<EOF\n" + pem + "\nEOF", "MIIB"),
+2|]
+
+1|def test_secrets_are_masked(self):
+2|for text, secret in self.secrets():
+3|with self.subTest(text=text[:20]):
+4|masked = fc.redact(text)
+4|self.assertNotIn(secret, masked)
+4|self.assertIn(fc.MASK, masked)
+
+1|def test_ordinary_text_is_kept(self):
+2|for text in ("git push origin main", "pip install requests==2.32.3", "ls -la /tmp",
+3|"python -m unittest discover -s tests"):
+3|self.assertEqual(fc.redact(text), text)
+
+1|def test_mask_before_truncation(self):
+2|key = "sk-" + "Q" * 40
+2|text = "echo " + "x" * (fc.JOURNAL_FIELD_LIMIT - 12) + " " + key
+2|entry = fc.journal_entry("block-destructive", "bloquée",
+3|{"tool_name": "Bash", "tool_input": {"command": text}})
+2|self.assertNotIn("sk-QQQ", entry["cible"])
+2|self.assertLessEqual(len(entry["cible"]), fc.JOURNAL_FIELD_LIMIT)
+
+
+0|class SafetyTest(JournalCase):
+1|def test_nothing_created_without_claude_dir(self):
+2|os.rmdir(os.path.join(self.project, ".claude"))
+2|self.assertEqual(self.run_hook(block_destructive, self.event("git push --force")), BLOCK)
+2|self.assertFalse(os.path.exists(os.path.join(self.project, ".claude")))
+
+1|def test_folder_ignores_itself(self):
+2|fc.write_journal(self.project, {"x": 1})
+2|with open(self.folder(".gitignore"), encoding="utf-8") as handle:
+3|lines = [line.strip() for line in handle]
+2|self.assertIn("*", lines)
+
+1|def test_rotation(self):
+2|with mock.patch.object(fc, "JOURNAL_MAX_BYTES", 200):
+3|for index in range(20):
+4|self.assertTrue(fc.write_journal(self.project, {"n": index, "pad": "y" * 30}))
+2|self.assertTrue(os.path.isfile(self.folder("journal.1.jsonl")))
+2|self.assertLess(os.path.getsize(self.folder("journal.jsonl")), 200 + 60)
+2|self.assertEqual(sorted(os.listdir(self.folder())), [".gitignore", "journal.1.jsonl", "journal.jsonl"])
+
+1|def test_unwritable_journal_keeps_the_decision(self):
+2|# Un fichier à la place du dossier : toute écriture échoue.
+2|with open(self.folder(), "w", encoding="utf-8") as handle:
+3|handle.write("pas un dossier")
+2|self.assertEqual(self.run_hook(block_destructive, self.event("git push --force origin main")), BLOCK)
+2|self.assertEqual(self.run_hook(block_destructive, self.event("pip install requests")), ALLOW)
+2|self.assertEqual(self.run_hook(block_destructive, self.event("git status")), ALLOW)
+
+1|def test_journal_error_never_raises(self):
+2|with mock.patch.object(fc, "write_journal", side_effect=RuntimeError("panne")):
+3|self.assertEqual(self.run_hook(block_destructive, self.event("git push --force origin main")), BLOCK)
+3|self.assertEqual(self.run_hook(block_destructive, self.event("pip install requests")), ALLOW)
+2|with mock.patch.object(fc, "sensitive_categories", side_effect=RuntimeError("panne")):
+3|self.assertEqual(self.run_hook(block_destructive, self.event("pip install requests")), ALLOW)
+
+1|def test_symlinks_are_not_followed(self):
+2|outside = os.path.join(self.tmp, "dehors.txt")
+2|with open(outside, "w", encoding="utf-8") as handle:
+3|handle.write("intact")
+2|os.makedirs(self.folder())
+2|try:
+3|os.symlink(outside, self.folder("journal.jsonl"))
+2|except (OSError, NotImplementedError):
+3|self.skipTest("liens symboliques indisponibles sur ce système")
+2|self.assertFalse(fc.write_journal(self.project, {"x": 1}))
+2|with open(outside, encoding="utf-8") as handle:
+3|self.assertEqual(handle.read(), "intact")
+
+
+0|if __name__ == "__main__":
+1|unittest.main()
