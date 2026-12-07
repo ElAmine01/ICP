@@ -1,5 +1,5 @@
 {
-  "$comment": "Forme de référence de .claude/forge.lock.json. Depuis la v0.3, le fichier réel est écrit par scripts/forge_tool.py lock (jamais à la main) ; ses valeurs de 'kind' sont claude-md, settings, profile, lessons, rule, skill, agent, hook ; 'origin' vaut aussi 'plugin' pour les hooks copiés depuis le plugin. Généré dans le projet de l'utilisateur par project-forge (skill generate). Liste tout ce que le plugin a installé ou généré, avec sa provenance et son empreinte SHA-256, pour pouvoir vérifier, mettre à jour ou retirer chaque élément. 'catalogs' = catalogues de skills approuvés par l'utilisateur pour ce projet ([skills.catalogues] de .claude/profile.md). Valeurs de 'origin' : 'generated' (écrit à partir de l'analyse et de l'entretien), 'adapted' (réécrit à partir d'un skill externe ; 'upstreamSha256' = empreinte de l'original au commit figé, 'sha256' = empreinte de la version adaptée), 'external' (copié tel quel : réservé aux cas exceptionnels approuvés par l'utilisateur). Les entrées 'adapted' et 'external' doivent correspondre à une entrée de registry/allowlist.json (même id, repository, commit, et upstreamSha256 = sha256 de l'entrée). Les placeholders {{...}} sont remplacés à la génération ; les entrées ci-dessous sont des exemples de forme. Ce fichier est versionné et relu par l'agent reviewer. Aucun secret ne doit y figurer.",
+  "$comment": "Forme de référence de .claude/forge.lock.json. Le fichier réel est écrit par scripts/forge_tool.py (lock, et adopt pour un skill externe adapté), jamais à la main. Généré dans le projet de l'utilisateur par project-forge. Liste tout ce que le plugin a installé ou généré, avec sa provenance et son empreinte SHA-256, pour pouvoir vérifier, mettre à jour ou retirer chaque élément. Valeurs de 'kind' : claude-md, settings, profile, lessons, rule, skill, agent, hook. Valeurs de 'origin' : 'generated' (écrit à partir de l'analyse et de l'entretien), 'plugin' (hook copié depuis le plugin), 'adapted' (skill réécrit à partir d'un skill externe, v0.4). 'catalogs' = catalogues dont un skill a été inscrit ; ils viennent de [skills.catalogues] de .claude/profile.md, choisis par l'utilisateur. Entrée 'adapted' : 'source' = catalogue, dépôt, commit figé (40 caractères) et chemin ; 'upstreamSha256' = empreinte du skill d'origine en quarantaine ; 'sha256' = empreinte de la version adaptée ; 'checks' = verdicts de l'analyse automatique (SkillSpector et scanner de project-forge), de l'agent security et du reviewer ; forge_tool.py check refuse une entrée dont un verdict est bloquant. 'external' (copie telle quelle) n'est pas pris en charge en v0.4. Les placeholders {{...}} sont remplacés à la génération ; les entrées ci-dessous sont des exemples de forme. Ce fichier est versionné et relu par l'agent reviewer. Aucun secret ne doit y figurer.",
   "lockfileVersion": 1,
   "generator": {
     "name": "project-forge",
@@ -21,12 +21,11 @@
       "path": "CLAUDE.md",
       "kind": "claude-md",
       "origin": "generated",
-      "template": "skills/generate/templates/CLAUDE.md",
-      "sha256": "{{sha256}}",
       "justification": {
- "type": "analyse",
-        "ref": "{{fichier_source}}"
+        "type": "profil",
+        "ref": ".claude/profile.md"
       },
+      "sha256": "{{sha256}}",
       "installedAt": "{{date_iso}}"
     },
     {
@@ -34,23 +33,22 @@
       "kind": "skill",
       "origin": "adapted",
       "source": {
- "allowlistId": "{{allowlist_id}}",
- "catalog": "{{catalog_id}}",
- "repository": "{{repository_url}}",
- "commit": "{{commit_sha_40}}",
-        "path": "{{chemin_dans_le_depot}}",
-        "license": "{{licence_spdx}}"
+        "catalog": "{{catalog_id}}",
+        "repository": "{{catalog_url}}",
+        "commit": "{{commit_sha_40}}",
+        "path": "{{chemin_dans_le_depot}}"
       },
       "upstreamSha256": "{{sha256_original}}",
       "sha256": "{{sha256_version_adaptee}}",
-      "justification": {
-        "type": "entretien",
-        "ref": "[autonomie.skills_externes]"
-      },
       "checks": {
- "scanner": "{{OK}}",
+        "scanner": "OK",
+        "skillspector": {
+          "version": "{{skillspector_version}}",
+          "recommendation": "{{SAFE|CAUTION}}",
+          "score": 0
+        },
         "security": "{{RIEN DE SUSPECT DÉTECTÉ|SUSPECT}}",
- "reviewer": "{{APPROUVÉ}}"
+        "reviewer": "APPROUVÉ"
       },
       "approvedByUser": true,
       "installedAt": "{{date_iso}}"
