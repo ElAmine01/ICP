@@ -51,7 +51,7 @@ Ils sont couverts par des tests automatiques (cas bloqués, autorisés, contourn
 2. **Entretien** : seulement les questions auxquelles l'analyse n'a pas répondu.
 3. **Plan** justifié, ligne par ligne, avec la source de chaque élément.
 4. **Validation** explicite : rien n'est écrit avant.
-5. **Génération** de `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md` et `.claude/lessons.md`. En v0.3, l'agent `generator` (sonnet) écrit aussi les règles, skills et agents sur mesure du plan ; `scripts/forge_tool.py` copie au besoin les hooks dans le projet, inventorie tout dans `forge.lock.json` avec les empreintes SHA-256, puis contrôle la configuration.
+5. **Génération** de `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md` et `.claude/lessons.md` (créé par `scripts/forge_lessons.py`, seule porte d'écriture de la mémoire, v0.5). En v0.3, l'agent `generator` (sonnet) écrit aussi les règles, skills et agents sur mesure du plan ; `scripts/forge_tool.py` copie au besoin les hooks dans le projet, inventorie tout dans `forge.lock.json` avec les empreintes SHA-256, puis contrôle la configuration.
 6. **Relecture** par l'agent `reviewer`.
 
 ### Skills externes (v0.4) — skill `research`
@@ -66,7 +66,12 @@ Si vous l'acceptez pendant l'entretien (`[autonomie.skills_externes]` = ask) et 
 
 **Prérequis** : SkillSpector installé et dans le `PATH`, par exemple `uv tool install --python 3.13 git+https://github.com/NVIDIA/skillspector.git` (ou un venv Python 3.12+). La passe LLM utilise le binaire `claude` de Claude Code, déjà présent si vous utilisez le plugin. Sans eux, aucun skill externe n'est ajouté ; le reste de `init` fonctionne normalement.
 
-Le skill `audit` reste un squelette (v0.5). Voir [VISION.md](VISION.md), section 6.
+### Mémoire et audit (v0.5)
+
+- **`.claude/lessons.md`** : les leçons tirées de vos corrections et des échecs constatés. Claude ne l'écrit jamais directement (le hook `confine-to-project` le bloque) : il propose une leçon, puis l'ajoute avec `scripts/forge_lessons.py add`, et Claude Code vous demande votre accord. `CLAUDE.md` charge ce fichier ; seules les leçons « active » s'appliquent.
+- **`/project-forge:audit`** (lancé par vous seulement) : relit la configuration avec `forge_tool.py check`, `forge_lessons.py lint` et le journal des actions sensibles, trie les leçons, puis propose des corrections dans un rapport. Rien n'est appliqué sans votre accord, une correction à la fois.
+
+Voir [VISION.md](VISION.md), section 6.
 
 ## Installation
 
@@ -145,6 +150,7 @@ project-forge/
 │   └── lib/   # logique Python des hooks
 ├── scripts/forge_tool.py    # install-hooks, lock, check (opérations déterministes)
 ├── scripts/forge_quarantine.py  # skills externes : fetch au commit figé, scan, clean
+├── scripts/forge_lessons.py  # seule porte d'écriture de .claude/lessons.md (v0.5)
 ├── registry/allowlist.json
 ├── tests/
 ├── .github/workflows/
@@ -163,7 +169,7 @@ project-forge/
 | **v0.2** | Skills `init` et `interview`, agents `analyst` et `explorer`, hook `model-router`, génération de `CLAUDE.md` et `settings.json` | ✅ publiée (0.2.0) |
 | **v0.3** | Agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche), `forge_tool.py` | ✅ publiée (0.3.0) |
 | **v0.4** | Skill `research`, agents `scout` et `security`, catalogues choisis par l'utilisateur, scanner SkillSpector et filet, adaptation | ✅ publiée (0.4.0) |
-| v0.5 | `lessons.md`, journal des actions sensibles, commande `audit` | 🚧 prochaine |
+| v0.5 | `lessons.md`, journal des actions sensibles, commande `audit` | 🚧 en cours (prête, non publiée) |
 
 Historique détaillé : [CHANGELOG.md](CHANGELOG.md).
 
