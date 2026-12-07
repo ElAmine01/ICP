@@ -1,0 +1,206 @@
+0|# -*- coding: utf-8 -*-
+0|"""
+0|Tests du hook fetch-allowlist (WebFetch et WebSearch). Aucun accès réseau : le hook ne fait que
+0|comparer des URL. Les messages d'échec ne citent que l'étiquette du cas.
+0|"""
+0|from __future__ import annotations
+0|
+0|import json
+0|import os
+0|import shutil
+0|import subprocess
+0|import sys
+0|import tempfile
+0|import unittest
+0|
+0|ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+0|HOOKS = os.path.join(ROOT, "hooks")
+0|sys.path.insert(0, os.path.join(HOOKS, "lib"))
+0|sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+0|
+0|import fetch_allowlist as fa  # noqa: E402
+0|import forge_common as fc  # noqa: E402
+0|from test_hooks import find_bash  # noqa: E402
+0|
+0|BLOCK, ALLOW = fc.EXIT_BLOCK, fc.EXIT_ALLOW
+0|P = "project-forge:"
+0|SCOUT = P + "scout"
+0|PROFILE = ("# Profil du projet\n\n| Id | Question | Réponse | Source |\n|---|---|---|---|\n"
+2|"| [projet.type] | Type | web back / API | analyse : package.json |\n"
+2|"| [skills.catalogues] | Catalogues ? | https://github.com/anthropics/skills, "
+2|"https://gitlab.com/team/catalog/ | entretien |\n")
+0|
+0|
+0|def fetch(url, caller=None, tool="WebFetch"):
+1|data = {"url": url, "prompt": "Liste les skills."} if tool == "WebFetch" else {"query": url}
+1|event = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": data,
+3|"session_id": "test"}
+1|if caller is not None:
+2|event["agent_id"] = "agent-1"
+2|event["agent_type"] = caller
+1|return event
+0|
+0|
+0|GH = "https://github.com/anthropics/skills"
+0|CASES = [
+1|# --- scout : sous un catalogue approuvé --------------------------------------------------
+1|("scout-catalogue", fetch(GH, SCOUT), ALLOW),
+1|("scout-catalogue-slash", fetch(GH + "/", SCOUT), ALLOW),
+1|("scout-sous-dossier", fetch(GH + "/tree/main/skills/pdf", SCOUT), ALLOW),
+1|("scout-casse", fetch("https://GitHub.com/Anthropics/Skills/blob/main/README.md", SCOUT), ALLOW),
+1|("scout-parametres", fetch(GH + "?tab=readme-ov-file", SCOUT), ALLOW),
+1|("scout-raw", fetch("https://raw.githubusercontent.com/anthropics/skills/main/skills/pdf/SKILL.md", SCOUT), ALLOW),
+1|("scout-api", fetch("https://api.github.com/repos/anthropics/skills/contents/skills", SCOUT), ALLOW),
+1|("scout-gitlab", fetch("https://gitlab.com/team/catalog/-/raw/main/index.md", SCOUT), ALLOW),
+1|("scout-appelant-casse", fetch(GH, "Project-Forge:Scout"), ALLOW),
+1|# --- scout : hors catalogue ou URL piégée -------------------------------------------------
+1|("autre-depot", fetch("https://github.com/attacker/skills", SCOUT), BLOCK),
+1|("depot-prefixe", fetch("https://github.com/anthropics/skills-evil", SCOUT), BLOCK),
+1|("proprietaire-seul", fetch("https://github.com/anthropics", SCOUT), BLOCK),
+1|("hote-seul", fetch("https://github.com/", SCOUT), BLOCK),
+1|("sous-domaine-piege", fetch("https://github.com.evil.example/anthropics/skills", SCOUT), BLOCK),
+1|("sous-domaine", fetch("https://evil.github.com/anthropics/skills", SCOUT), BLOCK),
+1|("http", fetch("http://github.com/anthropics/skills", SCOUT), BLOCK),
+1|("identifiants", fetch("https://github.com@evil.example/anthropics/skills", SCOUT), BLOCK),
+1|("identifiants-2", fetch("https://user:pw@github.com/anthropics/skills", SCOUT), BLOCK),
+1|("remontee", fetch(GH + "/../../attacker/x", SCOUT), BLOCK),
+1|("remontee-encodee", fetch(GH + "/%2e%2e/%2E%2E/attacker/x", SCOUT), BLOCK),
+1|("slash-encode", fetch("https://github.com/anthropics%2fskills", SCOUT), BLOCK),
+1|("antislash", fetch(GH + "\\..\\..\\attacker", SCOUT), BLOCK),
+1|("double-slash", fetch("https://github.com//anthropics/skills", SCOUT), BLOCK),
+1|("port", fetch("https://github.com:8443/anthropics/skills", SCOUT), BLOCK),
+1|("homoglyphe", fetch("https://g\u0456thub.com/anthropics/skills", SCOUT), BLOCK),
+1|("point-final", fetch("https://github.com./anthropics/skills", SCOUT), BLOCK),
+1|("espace", fetch(GH + " https://evil.example/", SCOUT), BLOCK),
+1|("raw-autre-depot", fetch("https://raw.githubusercontent.com/attacker/skills/main/x", SCOUT), BLOCK),
+1|("api-autre", fetch("https://api.github.com/users/anthropics", SCOUT), BLOCK),
+1|("ftp", fetch("ftp://github.com/anthropics/skills", SCOUT), BLOCK),
+1|("javascript", fetch("javascript:alert(1)", SCOUT), BLOCK),
+1|("scout-websearch", fetch("skills react", SCOUT, "WebSearch"), BLOCK),
+1|# --- autres agents du plugin : aucun accès réseau ---------------------------------------
+1|("explorer-catalogue", fetch(GH, P + "explorer"), BLOCK),
+1|("security-catalogue", fetch(GH, P + "security"), BLOCK),
+1|("generator-websearch", fetch("x", P + "generator", "WebSearch"), BLOCK),
+1|("explorer-casse", fetch(GH, "Project-Forge:Explorer"), BLOCK),
+1|# --- non concernés : permissions habituelles ---------------------------------------------
+1|("principal-webfetch", fetch("https://evil.example/"), ALLOW),
+1|("principal-websearch", fetch("n'importe quoi", tool="WebSearch"), ALLOW),
+1|("agent-utilisateur", fetch("https://evil.example/", "code-reviewer"), ALLOW),
+1|("agent-type-sans-id", dict(fetch("https://evil.example/"), agent_type=SCOUT), ALLOW),
+1|("autre-outil", {"tool_name": "Read", "tool_input": {"file_path": "x"}, "agent_id": "a", "agent_type": SCOUT}, ALLOW),
+0|]
+0|
+0|
+0|class FetchAllowlistTest(unittest.TestCase):
+1|def setUp(self):
+2|self.project = os.path.realpath(tempfile.mkdtemp(prefix="forge-fetch-"))
+2|self.addCleanup(shutil.rmtree, self.project, True)
+2|self.write_profile(PROFILE)
+1|
+1|def write_profile(self, text):
+2|os.makedirs(os.path.join(self.project, ".claude"), exist_ok=True)
+2|with open(os.path.join(self.project, ".claude", "profile.md"), "w", encoding="utf-8") as handle:
+3|handle.write(text)
+1|
+1|def run_case(self, event):
+2|ctx = fc.Context(self.project, cwd=self.project)
+2|return fc.evaluate_event(fa.NAME, fa.check, dict(event, cwd=self.project), ctx)
+1|
+1|def test_cases(self):
+2|for label, event, expected in CASES:
+3|with self.subTest(cas=label):
+4|code, message = self.run_case(event)
+4|self.assertEqual(code, expected, "cas {} : code {}".format(label, code))
+4|if expected == BLOCK:
+5|self.assertTrue(message.startswith("[project-forge · fetch-allowlist]"), label)
+1|
+1|def test_sans_catalogue_tout_est_bloque(self):
+2|for name, profile in (("sans-profil", None), ("ligne-vide", PROFILE.replace(
+4|"https://github.com/anthropics/skills, https://gitlab.com/team/catalog/", "aucun (tout générer)")),
+3|("hote-seul", PROFILE.replace("https://github.com/anthropics/skills", "https://github.com/"))):
+3|with self.subTest(name):
+4|if profile is None:
+5|os.remove(os.path.join(self.project, ".claude", "profile.md"))
+4|else:
+5|self.write_profile(profile)
+4|code, message = self.run_case(fetch(GH + "/tree/main", SCOUT))
+4|self.assertEqual(code, BLOCK, name)
+1|
+1|def test_catalogue_cite_ailleurs_dans_le_profil_ignore(self):
+2|"""Seule la colonne Réponse de la ligne [skills.catalogues] compte."""
+2|self.write_profile(PROFILE +
+4|"| [projet.objectif] | But | voir https://github.com/attacker/skills | entretien |\n"
+4|"| Catalogues | x | https://github.com/attacker/other | x |\n")
+2|for url in ("https://github.com/attacker/skills", "https://github.com/attacker/other"):
+3|with self.subTest(url):
+4|self.assertEqual(self.run_case(fetch(url, SCOUT))[0], BLOCK)
+1|
+1|def test_echec_ferme(self):
+2|bad = [
+3|("url-absente", {"tool_name": "WebFetch", "tool_input": {"prompt": "x"}, "agent_id": "a", "agent_type": SCOUT}),
+3|("url-non-texte", {"tool_name": "WebFetch", "tool_input": {"url": 3}, "agent_id": "a", "agent_type": SCOUT}),
+3|("sans-tool-input", {"tool_name": "WebFetch", "agent_id": "a", "agent_type": SCOUT}),
+3|("appelant-non-texte", {"tool_name": "WebFetch", "tool_input": {"url": GH}, "agent_id": "a", "agent_type": 7}),
+2|]
+2|for label, event in bad:
+3|with self.subTest(cas=label):
+4|self.assertEqual(self.run_case(event)[0], BLOCK, label)
+2|for label, raw in (("vide", b""), ("pas-json", b"{oops")):
+3|with self.subTest(cas=label):
+4|self.assertEqual(fc.evaluate(fa.NAME, fa.check, raw)[0], BLOCK, label)
+1|
+1|def test_liste_blanche_du_plugin(self):
+2|"""Les catalogues de registry/allowlist.json comptent aussi ; un fichier abîmé bloque scout."""
+2|plugin = tempfile.mkdtemp(prefix="forge-plugin-")
+2|self.addCleanup(shutil.rmtree, plugin, True)
+2|os.makedirs(os.path.join(plugin, "registry"))
+2|path = os.path.join(plugin, "registry", "allowlist.json")
+2|with open(path, "w", encoding="utf-8") as handle:
+3|json.dump({"catalogs": [{"id": "x", "type": "github-repo", "url": "https://github.com/org/cat"}]}, handle)
+2|catalogs = fa.approved_catalogs(self.project, plugin)
+2|self.assertIn("https://github.com/org/cat", catalogs)
+2|self.assertTrue(fa.url_allowed("https://github.com/org/cat/blob/main/x.md", catalogs))
+2|with open(path, "w", encoding="utf-8") as handle:
+3|handle.write("{oops")
+2|with self.assertRaises(ValueError):
+3|fa.approved_catalogs(self.project, plugin)
+1|
+1|def test_liste_blanche_livree_vide(self):
+2|with open(os.path.join(ROOT, "registry", "allowlist.json"), encoding="utf-8") as handle:
+3|self.assertEqual(json.load(handle)["catalogs"], [])
+0|
+0|
+0|class DeclarationTest(unittest.TestCase):
+1|def test_declare_sur_webfetch_et_websearch(self):
+2|for rel in ("hooks/hooks.json", ".claude/settings.json"):
+3|with open(os.path.join(ROOT, rel), encoding="utf-8") as handle:
+4|groups = json.load(handle)["hooks"]["PreToolUse"]
+3|matchers = [g["matcher"] for g in groups if any("fetch-allowlist.sh" in h["command"] for h in g["hooks"])]
+3|with self.subTest(rel):
+4|self.assertEqual(len(matchers), 1)
+4|self.assertEqual(set(matchers[0].split("|")), {"WebFetch", "WebSearch"})
+0|
+0|
+0|class FetchAllowlistEndToEndTest(unittest.TestCase):
+1|def test_script(self):
+2|bash = find_bash()
+2|if not bash:
+3|self.skipTest("bash introuvable")
+2|project = os.path.realpath(tempfile.mkdtemp(prefix="forge-fetch-e2e-"))
+2|self.addCleanup(shutil.rmtree, project, True)
+2|os.makedirs(os.path.join(project, ".claude"))
+2|with open(os.path.join(project, ".claude", "profile.md"), "w", encoding="utf-8") as handle:
+3|handle.write(PROFILE)
+2|env = dict(os.environ, CLAUDE_PROJECT_DIR=project)
+2|for label, event, expected in (("autorise", fetch(GH, SCOUT), ALLOW),
+4|("bloque", fetch("https://evil.example/", SCOUT), BLOCK),
+4|("websearch", fetch("x", SCOUT, "WebSearch"), BLOCK)):
+3|with self.subTest(cas=label):
+4|result = subprocess.run([bash, os.path.join(HOOKS, "fetch-allowlist.sh")],
+6|input=json.dumps(dict(event, cwd=project)).encode("utf-8"),
+6|stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=60)
+4|self.assertEqual(result.returncode, expected, label)
+0|
+0|
+0|if __name__ == "__main__":
+1|unittest.main()

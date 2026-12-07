@@ -31,9 +31,9 @@ Objectif : un Claude aussi autonome que possible, **sans jamais sacrifier la sé
 
 ## Ce que contient le plugin
 
-### Hooks de sécurité (v0.1, et `model-router` en v0.2)
+### Hooks de sécurité (v0.1, `model-router` en v0.2, `fetch-allowlist` en v0.4)
 
-Quatre hooks `PreToolUse`, déclarés dans `hooks/hooks.json` :
+Cinq hooks `PreToolUse`, déclarés dans `hooks/hooks.json` :
 
 | Hook | Bloque |
 |---|---|
@@ -41,6 +41,7 @@ Quatre hooks `PreToolUse`, déclarés dans `hooks/hooks.json` :
 | `protect-secrets.sh` | Tout accès à `.env*`, aux clés (`*.pem`, `id_rsa*`…) et aux fichiers d'identifiants. |
 | `confine-to-project.sh` | Toute écriture en dehors du dossier du projet. |
 | `model-router.sh` | Un agent du plugin lancé avec un autre modèle que le sien, ou une délégation non prévue. |
+| `fetch-allowlist.sh` | Toute lecture web d'un agent du plugin, sauf `scout` vers un catalogue que vous avez approuvé ; toute recherche web libre de ces agents. |
 
 Ils sont couverts par des tests automatiques (cas bloqués, autorisés, contournements) lancés par GitHub Actions à chaque push. Détails et limites : [SECURITY.md](SECURITY.md).
 
@@ -128,8 +129,10 @@ project-forge/
 │   ├── protect-secrets.sh
 │   ├── confine-to-project.sh
 │   ├── model-router.sh
+│   ├── fetch-allowlist.sh
 │   └── lib/   # logique Python des hooks
 ├── scripts/forge_tool.py    # install-hooks, lock, check (opérations déterministes)
+├── scripts/forge_quarantine.py  # skills externes : fetch au commit figé, scan, clean
 ├── registry/allowlist.json
 ├── tests/
 ├── .github/workflows/

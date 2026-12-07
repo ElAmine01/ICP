@@ -1,13 +1,13 @@
 {
-  "description": "project-forge — hooks PreToolUse déterministes : block-destructive (commandes destructrices), protect-secrets (fichiers sensibles), confine-to-project (écritures hors du projet), model-router (modèle et délégation des agents du plugin). Chaque script lit l'événement JSON sur stdin, sort en 0 pour autoriser et en 2 pour bloquer (raison sur stderr). En cas d'entrée illisible : blocage (échec fermé).",
+  "description": "project-forge — hooks PreToolUse déterministes : block-destructive (commandes destructrices), protect-secrets (fichiers sensibles), confine-to-project (écritures hors du projet), model-router (modèle et délégation des agents du plugin), fetch-allowlist (WebFetch de l'agent scout limité aux catalogues approuvés, WebSearch interdit aux agents du plugin). Chaque script lit l'événement JSON sur stdin, sort en 0 pour autoriser et en 2 pour bloquer (raison sur stderr). En cas d'entrée illisible : blocage (échec fermé).",
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "Bash|PowerShell",
         "hooks": [
-   {
-     "type": "command",
-     "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/block-destructive.sh\"",
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/block-destructive.sh\"",
             "timeout": 10
           }
         ]
@@ -16,10 +16,10 @@
         "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Bash|PowerShell",
         "hooks": [
           {
-     "type": "command",
-     "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/protect-secrets.sh\"",
-     "timeout": 10
-   }
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/protect-secrets.sh\"",
+            "timeout": 10
+          }
         ]
       },
       {
@@ -27,19 +27,29 @@
         "hooks": [
           {
             "type": "command",
-     "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/confine-to-project.sh\"",
-     "timeout": 10
-   }
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/confine-to-project.sh\"",
+            "timeout": 10
+          }
         ]
       },
       {
         "matcher": "Agent|Task",
- "hooks": [
+        "hooks": [
           {
-     "type": "command",
+            "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/model-router.sh\"",
-     "timeout": 10
-   }
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "WebFetch|WebSearch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/fetch-allowlist.sh\"",
+            "timeout": 10
+          }
         ]
       }
     ]
