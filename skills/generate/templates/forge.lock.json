@@ -47,6 +47,11 @@
           "recommendation": "{{SAFE|CAUTION}}",
           "score": 0
         },
+        "skillspectorLlm": {
+          "version": "{{skillspector_version}}",
+          "recommendation": "{{SAFE|CAUTION}}",
+          "score": 0
+        },
         "security": "{{RIEN DE SUSPECT DÉTECTÉ|SUSPECT}}",
         "reviewer": "APPROUVÉ"
       },

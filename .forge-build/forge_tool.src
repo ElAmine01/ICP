@@ -454,6 +454,7 @@
 1|source = entry.get("source") if isinstance(entry.get("source"), dict) else {}
 1|checks = entry.get("checks") if isinstance(entry.get("checks"), dict) else {}
 1|spector = checks.get("skillspector") if isinstance(checks.get("skillspector"), dict) else {}
+1|spector_llm = checks.get("skillspectorLlm") if isinstance(checks.get("skillspectorLlm"), dict) else {}
 1|catalogs = [c.get("url") for c in (lock.get("catalogs") or []) if isinstance(c, dict)]
 1|rules = (
 2|(SHA40_RE.match(str(source.get("commit", ""))), "commit figé absent ou invalide"),
@@ -462,6 +463,8 @@
 2|(SHA64_RE.match(str(entry.get("upstreamSha256", ""))), "upstreamSha256 absent ou invalide"),
 2|(checks.get("scanner") == "OK", "analyse automatique non OK"),
 2|(spector.get("recommendation") in ("SAFE", "CAUTION"), "recommandation SkillSpector absente ou bloquante"),
+2|(spector_llm.get("recommendation") in ("SAFE", "CAUTION"),
+3|"recommandation de la passe LLM de SkillSpector absente ou bloquante"),
 2|(checks.get("security") in SECURITY_OK, "verdict security absent ou bloquant"),
 2|(checks.get("reviewer") == "APPROUVÉ", "relecture du reviewer non approuvée"),
 2|(entry.get("approvedByUser") is True, "accord de l'utilisateur non enregistré"),
@@ -541,6 +544,9 @@
 1|spector = scan.get("skillspector") if isinstance(scan.get("skillspector"), dict) else {}
 1|if spector.get("status") != "lu" or spector.get("recommendation") not in ("SAFE", "CAUTION"):
 2|raise ForgeError("scan.json sans analyse SkillSpector valide ; inscription refusée")
+1|spector_llm = scan.get("skillspector_llm") if isinstance(scan.get("skillspector_llm"), dict) else {}
+1|if spector_llm.get("status") != "lu" or spector_llm.get("recommendation") not in ("SAFE", "CAUTION"):
+2|raise ForgeError("scan.json sans passe LLM de SkillSpector valide ; inscription refusée")
 1|digest = fq.tree_digest(quarantine_files(os.path.join(target, "files")))
 1|if not SHA64_RE.match(digest) or digest != manifest.get("sha256") or digest != scan.get("sha256"):
 2|raise ForgeError("quarantaine modifiée depuis la récupération ou l'analyse ; inscription refusée")
@@ -561,6 +567,7 @@
 2|"sha256": sha256_file(os.path.join(project, rel)),
 2|"checks": {"scanner": "OK",
 4|"skillspector": {k: spector.get(k) for k in ("version", "recommendation", "score")},
+4|"skillspectorLlm": {k: spector_llm.get(k) for k in ("version", "recommendation", "score")},
 4|"security": security, "reviewer": reviewer},
 2|"approvedByUser": True,
 2|"installedAt": today,

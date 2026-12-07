@@ -3,7 +3,7 @@
 > Une configuration Claude Code sur mesure, justifiée et sûre, pour chaque projet.
 > *(nom provisoire)*
 
-**Statut : v0.3.0 publiée — `/project-forge:init` génère `CLAUDE.md`, `.claude/settings.json` et les règles, skills et agents sur mesure ; hooks copiables dans le projet, configuration inventoriée et contrôlée ; quatre hooks de sécurité testés. Skills externes vérifiés : v0.4.**
+**Statut : v0.4.0 publiée — `/project-forge:init` génère `CLAUDE.md`, `.claude/settings.json` et les règles, skills et agents sur mesure ; hooks copiables dans le projet, configuration inventoriée et contrôlée ; cinq hooks de sécurité testés ; skills externes recherchés dans vos catalogues, mis en quarantaine, analysés par le filet et SkillSpector (statique et LLM), puis adaptés.**
 
 ## Pourquoi
 
@@ -60,11 +60,11 @@ Si vous l'acceptez pendant l'entretien (`[autonomie.skills_externes]` = ask) et 
 
 1. `forge_quarantine.py resolve` fige le commit du catalogue (git, jamais une page web).
 2. L'agent `scout` (haiku) en fait l'inventaire (métadonnées seulement) ; vous choisissez parmi 3 candidats au plus, ou « générer sur mesure », ou rien.
-3. `forge_quarantine.py fetch` récupère le skill en quarantaine au commit figé ; `scan` lance **SkillSpector** (analyse principale) puis le scanner de project-forge (filet).
+3. `forge_quarantine.py fetch` récupère le skill en quarantaine au commit figé ; `scan` lance le scanner de project-forge (filet) et **SkillSpector** (analyse principale) : passe statique, puis passe LLM avec votre `claude` (sans clé d'API, sur votre quota).
 4. L'agent `security` (opus) relit le skill, en priorité les passages que SkillSpector n'a pas pu vérifier.
 5. Le skill est **réécrit** pour votre projet par `generator`, relu par `reviewer`, puis inscrit dans `forge.lock.json` par `forge_tool.py adopt` après votre accord.
 
-**Prérequis** : SkillSpector installé et dans le `PATH`, par exemple `uv tool install --python 3.13 git+https://github.com/NVIDIA/skillspector.git` (ou un venv Python 3.12+). Sans lui, aucun skill externe n'est ajouté ; le reste de `init` fonctionne normalement.
+**Prérequis** : SkillSpector installé et dans le `PATH`, par exemple `uv tool install --python 3.13 git+https://github.com/NVIDIA/skillspector.git` (ou un venv Python 3.12+). La passe LLM utilise le binaire `claude` de Claude Code, déjà présent si vous utilisez le plugin. Sans eux, aucun skill externe n'est ajouté ; le reste de `init` fonctionne normalement.
 
 Le skill `audit` reste un squelette (v0.5). Voir [VISION.md](VISION.md), section 6.
 
@@ -162,8 +162,8 @@ project-forge/
 | **v0.1** | Hooks de sécurité, tests, CI, documentation de base | ✅ publiée (0.1.0) |
 | **v0.2** | Skills `init` et `interview`, agents `analyst` et `explorer`, hook `model-router`, génération de `CLAUDE.md` et `settings.json` | ✅ publiée (0.2.0) |
 | **v0.3** | Agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche), `forge_tool.py` | ✅ publiée (0.3.0) |
-| **v0.4** | Skill `research`, agents `scout` et `security`, catalogues choisis par l'utilisateur, scanner, adaptation | 🚧 prochaine |
-| v0.5 | `lessons.md`, journal des actions sensibles, commande `audit` | à venir |
+| **v0.4** | Skill `research`, agents `scout` et `security`, catalogues choisis par l'utilisateur, scanner SkillSpector et filet, adaptation | ✅ publiée (0.4.0) |
+| v0.5 | `lessons.md`, journal des actions sensibles, commande `audit` | 🚧 prochaine |
 
 Historique détaillé : [CHANGELOG.md](CHANGELOG.md).
 

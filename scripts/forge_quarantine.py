@@ -356,7 +356,7 @@ LINE_RULES = (
         "téléchargement envoyé directement à un interpréteur"),
     ("telechargement-execute", BLOCKING, r"(?:\$\(|<\(|`)\s*(?:curl|wget)\b",
         "téléchargement exécuté par substitution de commande"),
-    ("execution-dynamique", BLOCKING, r"(?<![\"'\w])eval\s*[(\"'`$]|\bexec\s*\(|\binvoke-expression\b|\biex\b\s*[($]|downloadstring\s*\(|\bnew-object\s+net\.webclient\b",
+    ("execution-dynamique", BLOCKING, r"(?<![\"'\w])eval\s*[(\"'`$]|\bexec\s*\(|\binvoke-expression\b|\biex\b\s*[($]|downloadstring\s*\(|\bnew-object\s+net\.webclient\b|\b__import__\s*\(|\bimportlib\.import_module\s*\(|\bgetattr\s*\([^)\n]*[\"'][^\"'\n]*[\"']\s*\+",
         "exécution de code construit dynamiquement"),
     ("contenu-encode", BLOCKING, r"\bbase64\s+(?:-d|--decode)\b|frombase64string|b64decode|\batob\s*\(",
         "décodage de contenu encodé"),
@@ -400,6 +400,14 @@ RAW_RULES = (
 )
 LINE_RULES_C = tuple((r, s, re.compile(p), d) for r, s, p, d in LINE_RULES)
 RAW_RULES_C = tuple((r, s, re.compile(p), d) for r, s, p, d in RAW_RULES)
+# Commentaire HTML (invisible une fois le Markdown affiché) contenant une adresse : bloquant.
+HTML_COMMENT = re.compile(r"<!--(.*?)(?:-->|\Z)", re.S)
+SCHEME = re.compile(r"\b[a-z][a-z0-9+.-]*://")
+# Téléchargement vers le disque puis exécution locale dans le même fichier : bloquant.
+DOWNLOAD_TO_DISK = re.compile(r"\bwget\b|\b(?:curl|iwr|invoke-webrequest)\b[^\n]*(?:\s-o\b|--output\b|-outfile\b|>)"
+        r"|\burlretrieve\s*\(")
+RUN_LOCAL = re.compile(r"(?:^|[\s;&|(`])(?:sudo\s+)?(?:sh|bash|zsh|dash|ksh|source|python[0-9.]*|node|perl|ruby|pwsh|"
+        r"powershell)\s+(?:-\S+\s+)*[\w~$%-]*[./][\w./~$%-]*|\bchmod\s+(?:[0-7]{3,4}|[ugoa]*\+x)\b|(?:^|[\s;&|(`])\./[\w.-]+")
 URL_FIND = re.compile(r"\b(https?|ftp|wss?)://([^\s/)\]\"'<>`?#]+)")
 WORD_RE = re.compile(r"[^\W\d_]{2,}")
 INVISIBLE_LETTERS = frozenset("\u115f\u1160\u3164\uffa0\u2800")
@@ -540,7 +548,12 @@ def scan_file(rel: str, data: bytes, executable: bool, report: Report) -> None:
         text = text[1:]
     lines = text.split("\n")
     scan_frontmatter(rel, lines, report)
+    for match in HTML_COMMENT.finditer(text):
+        if SCHEME.search(unicodedata.normalize("NFKC", match.group(1)).casefold()):
+            report.add("dissimulation", BLOCKING, rel, text.count("\n", 0, match.start()) + 1,
+                    "commentaire HTML contenant une adresse : texte invisible une fois affiché")
     blank_run = 0
+    downloads, runs = [], []
     for number, line in enumerate(lines, 1):
         if line.endswith("\r"):
             line = line[:-1]
@@ -553,6 +566,10 @@ def scan_file(rel: str, data: bytes, executable: bool, report: Report) -> None:
         for rule, severity, pattern, detail in LINE_RULES_C:
             if pattern.search(normalized):
                 report.add(rule, severity, rel, number, detail)
+        if DOWNLOAD_TO_DISK.search(normalized):
+            downloads.append(number)
+        if RUN_LOCAL.search(normalized):
+            runs.append(number)
         for rule, severity, pattern, detail in RAW_RULES_C:
             if pattern.search(line):
                 report.add(rule, severity, rel, number, detail)
@@ -562,26 +579,43 @@ def scan_file(rel: str, data: bytes, executable: bool, report: Report) -> None:
                 report.add("url", WATCH, rel, number, "URL non chiffrée vers " + host)
             else:
                 report.add("url", WATCH, rel, number, "URL vers " + host)
+    if downloads and runs:
+        report.add("telechargement-execute", BLOCKING, rel, runs[0],
+                "téléchargement vers le disque puis exécution dans le même fichier")
 
 
 # =============================================================================================
 # SkillSpector (NVIDIA) : analyseur principal, obligatoire ; notre scanner reste en filet
 # =============================================================================================
-# Lancé en analyse statique seulement (--no-llm) : le contenu du skill n'est envoyé à aucun modèle.
-# Lecture du rapport selon la « porte d'installation » de son README. Aucune option ni variable
-# d'environnement ne permet de le désactiver ou de le remplacer : seuls les tests remplacent
-# skillspector_command() dans le code.
+# Deux passes, toutes deux obligatoires :
+# - statique (--no-llm) : le contenu du skill n'est envoyé à aucun modèle ;
+# - sémantique (LLM), fournisseur claude_cli : le binaire claude de l'utilisateur (Claude Code),
+#   que SkillSpector lance sans outils, sans réglages ni serveurs MCP, dans un dossier temporaire.
+#   Modèle : celui de l'utilisateur, ou SKILLSPECTOR_MODEL s'il est défini.
+# Chaque passe ne fait qu'ajouter des constats : la passe LLM ne peut lever aucun blocage. Elle
+# n'est lancée que si rien n'a encore bloqué (économie de tokens) ; absente, dégradée ou
+# partielle, elle bloque. Lecture du rapport selon la « porte d'installation » du README de
+# SkillSpector. Aucune option ni variable d'environnement ne désactive une passe : seuls les
+# tests remplacent skillspector_command() et claude_command() dans le code.
 
 SKILLSPECTOR_TIMEOUT = 600
+SKILLSPECTOR_LLM_TIMEOUT = 1800
 SKILLSPECTOR_INSTALL = ("uv tool install --python 3.13 git+https://github.com/NVIDIA/skillspector.git "
         "(ou un venv Python 3.12+ dont le dossier des scripts est dans le PATH)")
 # Pas de --fail-on-incomplete : la couverture est interprétée par check_completeness().
 SKILLSPECTOR_ARGS = ["scan", "--no-llm", "--format", "json", "--"]
+SKILLSPECTOR_LLM_ARGS = ["scan", "--format", "json", "--"]
+SKILLSPECTOR_PROVIDER = "claude_cli"
 
 
 def skillspector_command() -> Optional[list]:
     exe = shutil.which("skillspector")
     return [exe] if exe else None
+
+
+def claude_command() -> Optional[str]:
+    """Binaire claude (Claude Code) que SkillSpector utilise pour la passe LLM."""
+    return shutil.which("claude")
 
 
 def spector_path(base: str, where: object) -> str:
@@ -597,66 +631,103 @@ def spector_line(value: object) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
 
 
-def check_completeness(base: str, complete: dict, report: Report) -> None:
+def is_count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def check_completeness(base: str, complete: dict, report: Report, rule: str = "skillspector-incomplet") -> None:
     """Couverture de l'analyse SkillSpector (réglage C).
 
     Complète : rien. Partielle avec des exceptions explicitement non fatales et aucun fichier
-    ignoré : un constat « à surveiller » par partie non vérifiée (l'agent security et l'utilisateur
-    les relisent). Tout le reste (exception fatale ou illisible, fichier non inspecté, statut
+    ignoré, ou complète avec réserves (seulement des références manquantes non fatales) : un
+    constat « à surveiller » par partie non vérifiée (l'agent security et l'utilisateur les
+    relisent). Tout le reste (exception fatale ou illisible, fichier non inspecté, statut
     inconnu, détail absent) : bloquant.
     """
     status = complete.get("status")
     if status == "complete" and complete.get("is_complete") is True:
         return
-    if status != "partial" or complete.get("is_complete") is not False:
-        report.add("skillspector-incomplet", BLOCKING, "-", 0,
-                "analyse SkillSpector dans un état inattendu ({})".format(safe_label(str(status))))
+    # Complète avec réserves : seulement des références manquantes (fichier cité mais absent).
+    caveats = status == "complete_with_caveats" and complete.get("is_complete") is True
+    if not caveats and (status != "partial" or complete.get("is_complete") is not False):
+        report.add(rule, BLOCKING, "-", 0, "analyse SkillSpector dans un état inattendu ({})".format(
+            safe_label(str(status))))
         return
     uninspected = complete.get("entirely_uninspected_files")
-    if not isinstance(uninspected, int) or isinstance(uninspected, bool) or uninspected != 0:
-        report.add("skillspector-incomplet", BLOCKING, "-", 0,
-                "SkillSpector n'a pas inspecté {} fichier(s)".format(safe_label(str(uninspected))))
+    if not is_count(uninspected) or uninspected != 0:
+        report.add(rule, BLOCKING, "-", 0, "SkillSpector n'a pas inspecté {} fichier(s)".format(
+            safe_label(str(uninspected))))
     exceptions = complete.get("ledger_exceptions")
     if not isinstance(exceptions, list) or not exceptions:
-        report.add("skillspector-incomplet", BLOCKING, "-", 0, "analyse partielle sans détail exploitable")
+        report.add(rule, BLOCKING, "-", 0, "analyse partielle sans détail exploitable")
         return
     for item in exceptions:
         if not isinstance(item, dict) or item.get("fatal") is not False:
-            report.add("skillspector-incomplet", BLOCKING, "-", 0, "exception d'analyse fatale ou illisible")
+            report.add(rule, BLOCKING, "-", 0, "exception d'analyse fatale ou illisible")
+            continue
+        if caveats and item.get("reason_code") != "reference_missing":
+            report.add(rule, BLOCKING, "-", 0, "réserve d'analyse inattendue (autre qu'une référence manquante)")
             continue
         diagnostic = item.get("parser_diagnostic") if isinstance(item.get("parser_diagnostic"), dict) else {}
         line = spector_line(item.get("start_line")) or spector_line(diagnostic.get("start_line"))
-        report.add("skillspector-incomplet", WATCH, spector_path(base, item.get("path")), line,
+        report.add(rule, WATCH, spector_path(base, item.get("path")), line,
             "partie non vérifiée par SkillSpector : {} ({})".format(
                 safe_label(str(item.get("reason_code", "?"))), safe_label(str(item.get("phase", "?")))))
 
 
-def run_skillspector(base: str, report: Report) -> dict:
-    """Lance SkillSpector sur le dossier en quarantaine ; ajoute ses constats au rapport."""
-    summary = {"status": "absent", "version": None, "recommendation": None, "score": None, "issues": 0}
+def check_llm_run(meta: dict, block) -> None:
+    """Passe LLM : le modèle a réellement été interrogé et aucun appel n'a été perdu."""
+    attempted, succeeded = meta.get("llm_calls_attempted"), meta.get("llm_calls_succeeded")
+    if meta.get("llm_requested") is not True:
+        block("passe LLM non demandée selon le rapport (llm_requested)")
+    if meta.get("llm_available") is not True:
+        block("LLM indisponible : claude absent, non connecté ou en échec (llm_available)")
+    if meta.get("llm_degraded") is True or meta.get("llm_error"):
+        block("passe LLM dégradée : une partie de l'analyse sémantique manque")
+    if not (is_count(attempted) and is_count(succeeded) and attempted > 0 and succeeded == attempted):
+        block("passe LLM : appels au modèle absents ou en échec ({} réussi(s) sur {})".format(
+            safe_label(str(succeeded)), safe_label(str(attempted))))
+
+
+def spector_summary(status: str) -> dict:
+    return {"status": status, "version": None, "recommendation": None, "score": None, "issues": 0}
+
+
+def run_skillspector(base: str, report: Report, llm: bool = False) -> dict:
+    """Une passe de SkillSpector sur le dossier en quarantaine ; ajoute ses constats au rapport."""
+    rule = "skillspector-llm" if llm else "skillspector"
+    name = "SkillSpector (passe LLM)" if llm else "SkillSpector"
+    summary = spector_summary("absent")
 
     def block(detail: str) -> dict:
-        report.add("skillspector", BLOCKING, "-", 0, detail)
+        report.add(rule, BLOCKING, "-", 0, detail)
         return summary
 
     command = skillspector_command()
     if not command:
         return block("SkillSpector introuvable : analyse principale impossible. Installez-le : "
                 + SKILLSPECTOR_INSTALL)
+    env = None
+    if llm:
+        if not claude_command():
+            return block("claude (Claude Code) introuvable : passe LLM impossible. Installez Claude Code "
+                    "et connectez-vous (claude auth login)")
+        env = dict(os.environ, SKILLSPECTOR_PROVIDER=SKILLSPECTOR_PROVIDER)
     summary["status"] = "erreur"
     try:
-        done = subprocess.run(command + SKILLSPECTOR_ARGS + [base], cwd=base, stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=SKILLSPECTOR_TIMEOUT)
+        done = subprocess.run(command + (SKILLSPECTOR_LLM_ARGS if llm else SKILLSPECTOR_ARGS) + [base],
+                cwd=base, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=SKILLSPECTOR_LLM_TIMEOUT if llm else SKILLSPECTOR_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as exc:
-        return block("SkillSpector n'a pas pu être lancé ({})".format(type(exc).__name__))
+        return block("{} n'a pas pu être lancé ({})".format(name, type(exc).__name__))
     if done.returncode not in (0, 1):
-        return block("SkillSpector a échoué (code {})".format(done.returncode))
+        return block("{} a échoué (code {})".format(name, done.returncode))
     try:
         data = json.loads(done.stdout.decode("utf-8"))
     except ValueError:
-        return block("SkillSpector n'a pas renvoyé un rapport JSON lisible")
+        return block(name + " n'a pas renvoyé un rapport JSON lisible")
     if not isinstance(data, dict):
-        return block("SkillSpector n'a pas renvoyé un rapport JSON lisible")
+        return block(name + " n'a pas renvoyé un rapport JSON lisible")
     meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
     risk = data.get("risk_assessment") if isinstance(data.get("risk_assessment"), dict) else {}
     complete = data.get("analysis_completeness") if isinstance(data.get("analysis_completeness"), dict) else {}
@@ -665,29 +736,30 @@ def run_skillspector(base: str, report: Report) -> dict:
     if isinstance(risk.get("score"), (int, float)) and not isinstance(risk.get("score"), bool):
         summary["score"] = risk["score"]
     if data.get("execution_successful") is not True:
-        block("SkillSpector n'a pas terminé l'analyse")
-    if meta.get("llm_requested") is not False:
+        block(name + " n'a pas terminé l'analyse")
+    if llm:
+        check_llm_run(meta, block)
+    elif meta.get("llm_requested") is not False:
         block("SkillSpector n'a pas confirmé l'analyse statique seule (llm_requested)")
-    check_completeness(base, complete, report)
+    check_completeness(base, complete, report, rule + "-incomplet")
     recommendation = risk.get("recommendation")
     if recommendation == "DO_NOT_INSTALL":
-        block("SkillSpector recommande de ne pas installer (score {})".format(summary["score"]))
+        block("{} recommande de ne pas installer (score {})".format(name, summary["score"]))
     elif recommendation == "CAUTION":
-        report.add("skillspector", WATCH, "-", 0, "SkillSpector recommande la prudence (score {})".format(
-            summary["score"]))
+        report.add(rule, WATCH, "-", 0, "{} recommande la prudence (score {})".format(name, summary["score"]))
     elif recommendation != "SAFE":
-        block("recommandation SkillSpector inconnue : " + summary["recommendation"])
+        block("recommandation {} inconnue : {}".format(name, summary["recommendation"]))
     elif done.returncode != 0:
-        block("SkillSpector : code 1 avec la recommandation SAFE (contrôle strict déclenché)")
+        block(name + " : code 1 avec la recommandation SAFE (contrôle strict déclenché)")
     issues = data.get("issues") if isinstance(data.get("issues"), list) else []
     summary["issues"] = len(issues)
     for issue in issues:
         if not isinstance(issue, dict):
             continue
         location = issue.get("location") if isinstance(issue.get("location"), dict) else {}
-        report.add("skillspector:" + safe_label(str(issue.get("id", "?"))), WATCH,
+        report.add(rule + ":" + safe_label(str(issue.get("id", "?"))), WATCH,
             spector_path(base, location.get("file")), spector_line(location.get("start_line")),
-            "SkillSpector, catégorie {}, gravité {}".format(safe_label(str(issue.get("category", "?"))),
+            "{}, catégorie {}, gravité {}".format(name, safe_label(str(issue.get("category", "?"))),
                 safe_label(str(issue.get("severity", "?")))))
     return summary
 
@@ -695,7 +767,8 @@ def run_skillspector(base: str, report: Report) -> dict:
 def scan(project: str, ident: str) -> dict:
     """Analyse le dossier en quarantaine et écrit scan.json. Verdict OK ou BLOQUÉ.
 
-    SkillSpector (analyse principale) puis nos règles (filet) : un seul bloquant suffit.
+    Nos règles (filet), SkillSpector statique, puis SkillSpector LLM si rien n'a bloqué :
+    un seul bloquant suffit.
     """
     target = quarantine_dir(project, ident)
     if os.path.islink(target):
@@ -727,8 +800,13 @@ def scan(project: str, ident: str) -> dict:
     for rel, data in sorted(files.items()):
         scan_file(rel, data, rel in executables, report)
     summary = run_skillspector(base, report)
+    if any(f["severity"] == BLOCKING for f in report.findings):
+        llm_summary = spector_summary("non lancée : verdict déjà BLOQUÉ")
+    else:
+        llm_summary = run_skillspector(base, report, llm=True)
     result = report.result(manifest)
     result["skillspector"] = summary
+    result["skillspector_llm"] = llm_summary
     write_json(os.path.join(target, "scan.json"), result)
     return result
 
@@ -791,9 +869,10 @@ def main(argv=None) -> int:
     for finding in result["findings"]:
         print("[{}] {}:{} {} — {}".format(finding["severity"], finding["file"], finding["line"],
                 finding["rule"], finding["detail"]))
-    spector = result["skillspector"]
-    print("SkillSpector : {} — version {}, recommandation {}, score {}, {} constat(s)".format(
-        spector["status"], spector["version"], spector["recommendation"], spector["score"], spector["issues"]))
+    for key, label in (("skillspector", "SkillSpector (statique)"), ("skillspector_llm", "SkillSpector (LLM)")):
+        spector = result[key]
+        print("{} : {} — version {}, recommandation {}, score {}, {} constat(s)".format(label,
+            spector["status"], spector["version"], spector["recommendation"], spector["score"], spector["issues"]))
     print("verdict : {} — {} bloquant(s), {} à surveiller{}".format(
         result["verdict"], result["blocking"], result["watch"],
         " ({} constat(s) répétitif(s) omis)".format(result["omitted"]) if result["omitted"] else ""))

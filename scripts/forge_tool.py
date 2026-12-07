@@ -454,6 +454,7 @@ def check_adapted(entry: dict, lock: dict) -> List[str]:
     source = entry.get("source") if isinstance(entry.get("source"), dict) else {}
     checks = entry.get("checks") if isinstance(entry.get("checks"), dict) else {}
     spector = checks.get("skillspector") if isinstance(checks.get("skillspector"), dict) else {}
+    spector_llm = checks.get("skillspectorLlm") if isinstance(checks.get("skillspectorLlm"), dict) else {}
     catalogs = [c.get("url") for c in (lock.get("catalogs") or []) if isinstance(c, dict)]
     rules = (
         (SHA40_RE.match(str(source.get("commit", ""))), "commit figé absent ou invalide"),
@@ -462,6 +463,8 @@ def check_adapted(entry: dict, lock: dict) -> List[str]:
         (SHA64_RE.match(str(entry.get("upstreamSha256", ""))), "upstreamSha256 absent ou invalide"),
         (checks.get("scanner") == "OK", "analyse automatique non OK"),
         (spector.get("recommendation") in ("SAFE", "CAUTION"), "recommandation SkillSpector absente ou bloquante"),
+        (spector_llm.get("recommendation") in ("SAFE", "CAUTION"),
+            "recommandation de la passe LLM de SkillSpector absente ou bloquante"),
         (checks.get("security") in SECURITY_OK, "verdict security absent ou bloquant"),
         (checks.get("reviewer") == "APPROUVÉ", "relecture du reviewer non approuvée"),
         (entry.get("approvedByUser") is True, "accord de l'utilisateur non enregistré"),
@@ -541,6 +544,9 @@ def adopt(project: str, plugin_root: str, ident: str, skill: str, security: str,
     spector = scan.get("skillspector") if isinstance(scan.get("skillspector"), dict) else {}
     if spector.get("status") != "lu" or spector.get("recommendation") not in ("SAFE", "CAUTION"):
         raise ForgeError("scan.json sans analyse SkillSpector valide ; inscription refusée")
+    spector_llm = scan.get("skillspector_llm") if isinstance(scan.get("skillspector_llm"), dict) else {}
+    if spector_llm.get("status") != "lu" or spector_llm.get("recommendation") not in ("SAFE", "CAUTION"):
+        raise ForgeError("scan.json sans passe LLM de SkillSpector valide ; inscription refusée")
     digest = fq.tree_digest(quarantine_files(os.path.join(target, "files")))
     if not SHA64_RE.match(digest) or digest != manifest.get("sha256") or digest != scan.get("sha256"):
         raise ForgeError("quarantaine modifiée depuis la récupération ou l'analyse ; inscription refusée")
@@ -561,6 +567,7 @@ def adopt(project: str, plugin_root: str, ident: str, skill: str, security: str,
         "sha256": sha256_file(os.path.join(project, rel)),
         "checks": {"scanner": "OK",
                 "skillspector": {k: spector.get(k) for k in ("version", "recommendation", "score")},
+                "skillspectorLlm": {k: spector_llm.get(k) for k in ("version", "recommendation", "score")},
                 "security": security, "reviewer": reviewer},
         "approvedByUser": True,
         "installedAt": today,

@@ -305,14 +305,17 @@ class AdoptTest(ProjectCase):
         self.write(".claude/skills/pdf-tools/SKILL.md", ADAPTED)
         self.quarantine()
     
-    def quarantine(self, verdict="OK", spector=None, repository=CATALOG):
+    def quarantine(self, verdict="OK", spector=None, spector_llm=None, repository=CATALOG):
         fq.clean(self.project, self.IDENT)
         manifest = fq.store(self.project, self.IDENT, {"repository": repository, "commit": "a" * 40,
                 "path": "skills/pdf"}, {"SKILL.md": (b"---\nname: pdf\n---\n# PDF\n", False)})
         spector = spector or {"status": "lu", "version": "2.13.9", "recommendation": "CAUTION", "score": 7,
                 "issues": 1}
+        spector_llm = spector_llm or {"status": "lu", "version": "2.13.9", "recommendation": "SAFE", "score": 3,
+                "issues": 0}
         fq.write_json(os.path.join(fq.quarantine_dir(self.project, self.IDENT), "scan.json"),
-            {"verdict": verdict, "sha256": manifest["sha256"], "skillspector": spector, "findings": []})
+            {"verdict": verdict, "sha256": manifest["sha256"], "skillspector": spector,
+                "skillspector_llm": spector_llm, "findings": []})
         return manifest
     
     def adopt(self, **changes):
@@ -331,7 +334,8 @@ class AdoptTest(ProjectCase):
         self.assertEqual(entry["source"], {"catalog": "anthropics", "repository": CATALOG, "commit": "a" * 40,
             "path": "skills/pdf"})
         self.assertEqual(entry["checks"], {"scanner": "OK", "security": "SUSPECT", "reviewer": "APPROUVÉ",
-            "skillspector": {"version": "2.13.9", "recommendation": "CAUTION", "score": 7}})
+            "skillspector": {"version": "2.13.9", "recommendation": "CAUTION", "score": 7},
+            "skillspectorLlm": {"version": "2.13.9", "recommendation": "SAFE", "score": 3}})
         self.assertIn(entry, self.lock()["entries"])
         self.assertEqual([c["url"] for c in self.lock()["catalogs"]], [CATALOG])
         self.assertEqual(self.problems(), [])
@@ -350,6 +354,8 @@ class AdoptTest(ProjectCase):
             ("version-adaptee-absente", {"skill": "absent"}, {}),
             ("scan-bloque", {}, {"verdict": "BLOQUÉ"}),
             ("skillspector-absent", {}, {"spector": absent}),
+            ("passe-llm-non-lancee", {}, {"spector_llm": dict(absent, status="non lancée : verdict déjà BLOQUÉ")}),
+            ("passe-llm-bloquante", {}, {"spector_llm": dict(absent, status="lu", recommendation="DO_NOT_INSTALL")}),
             ("catalogue-non-approuve", {}, {"repository": "https://github.com/autre/skills"}),
             ("quarantaine-modifiee", {}, None),
         )
@@ -371,6 +377,7 @@ class AdoptTest(ProjectCase):
             ("commit figé", lambda e: e["source"].update(commit="main")),
             ("catalogues de forge.lock.json", lambda e: e["source"].update(repository="https://github.com/x/y")),
             ("recommandation SkillSpector", lambda e: e["checks"]["skillspector"].update(recommendation="DO_NOT_INSTALL")),
+            ("passe LLM de SkillSpector", lambda e: e["checks"].pop("skillspectorLlm")),
             ("accord de l'utilisateur", lambda e: e.pop("approvedByUser")),
         )
         original = self.lock()

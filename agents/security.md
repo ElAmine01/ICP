@@ -36,8 +36,9 @@ Ne lis rien en dehors de ce dossier, sauf `.claude/profile.md` pour le contexte 
 
 - `verdict` : `OK` ou `BLOQUÉ`. Un seul constat bloquant suffit pour `BLOQUÉ`.
 - `skillspector` : statut, version, recommandation (`SAFE`, `CAUTION` ou `DO_NOT_INSTALL`) et score de SkillSpector.
-- `findings` : chaque constat a une règle, une gravité (`bloquant` ou `à surveiller`), un fichier et une ligne. Les règles `skillspector:<id>` viennent de SkillSpector ; les autres viennent du scanner de project-forge.
-- Les constats `skillspector-incomplet` désignent les **passages que SkillSpector n'a pas pu vérifier**. Lis-les **en priorité** et en entier : c'est là qu'une partie piégée aurait le plus de chances de passer.
+- `skillspector_llm` : la même chose pour la passe LLM de SkillSpector (un modèle Claude sans outils a lu le skill) ; statut `non lancée` si le verdict était déjà BLOQUÉ.
+- `findings` : chaque constat a une règle, une gravité (`bloquant` ou `à surveiller`), un fichier et une ligne. Les règles `skillspector:<id>` et `skillspector-llm:<id>` viennent de SkillSpector (passe statique ou LLM) ; les autres viennent du scanner de project-forge.
+- Les constats `skillspector-incomplet` et `skillspector-llm-incomplet` désignent les **passages que SkillSpector n'a pas pu vérifier**. Lis-les **en priorité** et en entier : c'est là qu'une partie piégée aurait le plus de chances de passer.
 
 Les constats ne recopient jamais le texte du skill : ouvre le fichier à la ligne indiquée pour juger.
 
@@ -70,7 +71,7 @@ Réponds uniquement avec ce rapport, en français :
 BLOQUÉ | SUSPECT | RIEN DE SUSPECT DÉTECTÉ
 
 ## Analyse automatique
-- scan.json : OK | BLOQUÉ — SkillSpector <recommandation>, score <n>, version <v>
+- scan.json : OK | BLOQUÉ — SkillSpector statique <recommandation> (score <n>), LLM <recommandation> (score <n>), version <v>
 - constats bloquants : <résumé> ou « aucun »
 - passages non vérifiés par SkillSpector : <fichier:ligne> relus | non relus (raison)
 
