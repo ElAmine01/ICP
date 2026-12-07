@@ -55,7 +55,7 @@ HOOKS_GITATTRIBUTES = ("# Scripts des hooks de project-forge : fins de ligne LF 
 ALLOWED_MODELS = frozenset({"haiku", "sonnet", "opus"})
 # Mots qui ne doivent jamais apparaître dans une règle « allow » : actions sensibles.
 SENSITIVE_ALLOW = ("git push", "WebFetch", "WebSearch", "curl", "wget", "install", "npm i ",
-        "pip ", "rm -rf", "sudo", "deploy")
+        "pip ", "rm -rf", "sudo", "deploy", "forge_lessons")
 SECRET_PATTERNS = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"),
@@ -326,6 +326,10 @@ def check_permissions(settings: dict, plugin_root: str) -> List[str]:
     for rule in base["permissions"]["deny"]:
         if rule not in lists["deny"]:
             problems.append("settings.json : règle deny du socle absente : {}".format(rule))
+    # Mémoire protégée (v0.5) : chaque écriture de lessons.md doit être soumise à l'utilisateur.
+    for rule in base["permissions"]["ask"]:
+        if "forge_lessons" in rule and rule not in lists["ask"] and rule not in lists["deny"]:
+            problems.append("settings.json : règle ask de la mémoire protégée absente : {}".format(rule))
     for rule in lists["allow"]:
         if any(word in rule for word in SENSITIVE_ALLOW):
             problems.append("settings.json : action sensible dans allow : {}".format(rule))
