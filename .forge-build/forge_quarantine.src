@@ -11,9 +11,12 @@
 0|  (les objets git sont lus un par un), et l'écrit dans
 0|         <projet>/.claude/forge-quarantine/<id>/files/ avec manifest.json et son empreinte ;
 0|  scan   analyse le dossier en quarantaine, écrit scan.json ; verdict OK ou BLOQUÉ ;
-0|  clean  supprime le dossier en quarantaine d'un skill.
+0|  clean  supprime le dossier en quarantaine d'un skill ;
+0|  resolve  donne le SHA complet du commit de HEAD ou d'une branche (git ls-remote isolé), pour
+0|  figer un commit sans le recopier depuis une page web.
 0|
 0|Usage :
+0|  forge_quarantine.py resolve --repository https://… [--ref HEAD|<branche>]
 0|  forge_quarantine.py fetch --project P --id <catalogue>/<skill> --repository https://… \
 0|       --commit <sha de 40 caractères> --path <dossier> [--sha256 <empreinte>]
 0|  forge_quarantine.py scan  --project P --id <catalogue>/<skill>
@@ -47,6 +50,8 @@
 0|MAX_FILE_BYTES = 256 * 1024
 0|MAX_TOTAL_BYTES = 1024 * 1024
 0|GIT_TIMEOUT = 180
+0|# HEAD ou nom de branche simple (pas d'option, pas de motif, pas de « .. »).
+0|REF_RE = re.compile(r"^(HEAD|[A-Za-z0-9_][A-Za-z0-9._/-]{0,99})$")
 0|BLOCKING = "bloquant"
 0|WATCH = "à surveiller"
 0|
@@ -138,6 +143,16 @@
 1|return os.path.join(quarantine_root(project), ident.replace("/", "--"))
 0|
 0|
+0|def check_repository(repository: str, allow_local: bool = False) -> None:
+1|"""URL du dépôt : HTTPS, sans identifiants, paramètres, fragment ni segment « . » ou « .. »."""
+1|if allow_local and (repository or "").startswith("file://"):
+2|return
+1|match = URL_RE.match(repository or "")
+1|if not match or any(part in (".", "..") for part in match.group(1).split("/")):
+2|raise ForgeError("dépôt invalide : URL HTTPS attendue, sans identifiants, paramètres ni fragment : "
+4|"{!r}".format(repository))
+0|
+0|
 0|def check_entry(ident: str, repository: str, commit: str, path: str, allow_local: bool = False) -> None:
 1|"""Contrôle l'entrée AVANT tout accès réseau."""
 1|if not ID_RE.match(ident or ""):
@@ -147,12 +162,7 @@
 4|"jamais une branche ni un tag")
 1|if not is_safe_rel(path or ""):
 2|raise ForgeError("chemin invalide dans le dépôt : {!r}".format(path))
-1|if allow_local and (repository or "").startswith("file://"):
-2|return
-1|match = URL_RE.match(repository or "")
-1|if not match or any(part in (".", "..") for part in match.group(1).split("/")):
-2|raise ForgeError("dépôt invalide : URL HTTPS attendue, sans identifiants, paramètres ni fragment : "
-4|"{!r}".format(repository))
+1|check_repository(repository, allow_local)
 0|
 0|
 0|# =============================================================================================
@@ -301,6 +311,28 @@
 2|raise Refused("empreinte différente : attendue {}, obtenue {}. Contenu changé ou falsifié : "
 4|"abandon.".format(expected, digest))
 1|return store(project, ident, {"repository": repository, "commit": commit, "path": path}, files)
+0|
+0|
+0|def resolve_commit(repository: str, ref: str = "HEAD", allow_local: bool = False) -> Tuple[str, str]:
+1|"""SHA complet du commit pointé par HEAD ou par une branche, lu par git ls-remote isolé.
+0|
+1|Le commit figé vient de git, jamais d'une page lue par un agent : un catalogue piégé ne peut
+1|donc pas faire figer un autre commit que celui de la branche demandée.
+1|"""
+1|check_repository(repository, allow_local)
+1|if not REF_RE.match(ref or "") or ".." in ref or ref.endswith((".lock", "/", ".")) or "//" in ref:
+2|raise ForgeError("référence invalide : HEAD ou nom de branche attendu : {!r}".format(ref))
+1|wanted = "HEAD" if ref == "HEAD" else "refs/heads/" + ref
+1|git = Git(allow_local)
+1|try:
+2|output = git.run("ls-remote", repository, wanted)
+1|finally:
+2|git.close()
+1|for line in output.decode("utf-8", "replace").splitlines():
+2|sha, _tab, name = line.partition("\t")
+2|if name == wanted and COMMIT_RE.match(sha):
+3|return sha, wanted
+1|raise ForgeError("référence introuvable dans le dépôt : {}".format(wanted))
 0|
 0|
 0|def clean(project: str, ident: str) -> bool:
@@ -532,8 +564,138 @@
 4|report.add("url", WATCH, rel, number, "URL vers " + host)
 0|
 0|
+0|# =============================================================================================
+0|# SkillSpector (NVIDIA) : analyseur principal, obligatoire ; notre scanner reste en filet
+0|# =============================================================================================
+0|# Lancé en analyse statique seulement (--no-llm) : le contenu du skill n'est envoyé à aucun modèle.
+0|# Lecture du rapport selon la « porte d'installation » de son README. Aucune option ni variable
+0|# d'environnement ne permet de le désactiver ou de le remplacer : seuls les tests remplacent
+0|# skillspector_command() dans le code.
+0|
+0|SKILLSPECTOR_TIMEOUT = 600
+0|SKILLSPECTOR_INSTALL = "uv tool install --python 3.13 skillspector (ou : python -m pip install skillspector)"
+0|# Pas de --fail-on-incomplete : la couverture est interprétée par check_completeness().
+0|SKILLSPECTOR_ARGS = ["scan", "--no-llm", "--format", "json", "--"]
+0|
+0|
+0|def skillspector_command() -> Optional[list]:
+1|exe = shutil.which("skillspector")
+1|return [exe] if exe else None
+0|
+0|
+0|def spector_path(base: str, where: object) -> str:
+1|"""Chemin relatif au dossier analysé, ou « - » s'il en sort (jamais un chemin externe recopié)."""
+1|root = os.path.realpath(base)
+1|full = os.path.realpath(os.path.join(base, str(where or "-")))
+1|if not full.startswith(root + os.sep):
+2|return "-"
+1|return safe_label(os.path.relpath(full, root).replace(os.sep, "/"))
+0|
+0|
+0|def spector_line(value: object) -> int:
+1|return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+0|
+0|
+0|def check_completeness(base: str, complete: dict, report: Report) -> None:
+1|"""Couverture de l'analyse SkillSpector (réglage C).
+0|
+1|Complète : rien. Partielle avec des exceptions explicitement non fatales et aucun fichier
+1|ignoré : un constat « à surveiller » par partie non vérifiée (l'agent security et l'utilisateur
+1|les relisent). Tout le reste (exception fatale ou illisible, fichier non inspecté, statut
+1|inconnu, détail absent) : bloquant.
+1|"""
+1|status = complete.get("status")
+1|if status == "complete" and complete.get("is_complete") is True:
+2|return
+1|if status != "partial" or complete.get("is_complete") is not False:
+2|report.add("skillspector-incomplet", BLOCKING, "-", 0,
+4|"analyse SkillSpector dans un état inattendu ({})".format(safe_label(str(status))))
+2|return
+1|uninspected = complete.get("entirely_uninspected_files")
+1|if not isinstance(uninspected, int) or isinstance(uninspected, bool) or uninspected != 0:
+2|report.add("skillspector-incomplet", BLOCKING, "-", 0,
+4|"SkillSpector n'a pas inspecté {} fichier(s)".format(safe_label(str(uninspected))))
+1|exceptions = complete.get("ledger_exceptions")
+1|if not isinstance(exceptions, list) or not exceptions:
+2|report.add("skillspector-incomplet", BLOCKING, "-", 0, "analyse partielle sans détail exploitable")
+2|return
+1|for item in exceptions:
+2|if not isinstance(item, dict) or item.get("fatal") is not False:
+3|report.add("skillspector-incomplet", BLOCKING, "-", 0, "exception d'analyse fatale ou illisible")
+3|continue
+2|diagnostic = item.get("parser_diagnostic") if isinstance(item.get("parser_diagnostic"), dict) else {}
+2|line = spector_line(item.get("start_line")) or spector_line(diagnostic.get("start_line"))
+2|report.add("skillspector-incomplet", WATCH, spector_path(base, item.get("path")), line,
+3|"partie non vérifiée par SkillSpector : {} ({})".format(
+4|safe_label(str(item.get("reason_code", "?"))), safe_label(str(item.get("phase", "?")))))
+0|
+0|
+0|def run_skillspector(base: str, report: Report) -> dict:
+1|"""Lance SkillSpector sur le dossier en quarantaine ; ajoute ses constats au rapport."""
+1|summary = {"status": "absent", "version": None, "recommendation": None, "score": None, "issues": 0}
+0|
+1|def block(detail: str) -> dict:
+2|report.add("skillspector", BLOCKING, "-", 0, detail)
+2|return summary
+0|
+1|command = skillspector_command()
+1|if not command:
+2|return block("SkillSpector introuvable : analyse principale impossible. Installez-le : "
+4|+ SKILLSPECTOR_INSTALL)
+1|summary["status"] = "erreur"
+1|try:
+2|done = subprocess.run(command + SKILLSPECTOR_ARGS + [base], cwd=base, stdin=subprocess.DEVNULL,
+4|stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=SKILLSPECTOR_TIMEOUT)
+1|except (OSError, subprocess.SubprocessError) as exc:
+2|return block("SkillSpector n'a pas pu être lancé ({})".format(type(exc).__name__))
+1|if done.returncode not in (0, 1):
+2|return block("SkillSpector a échoué (code {})".format(done.returncode))
+1|try:
+2|data = json.loads(done.stdout.decode("utf-8"))
+1|except ValueError:
+2|return block("SkillSpector n'a pas renvoyé un rapport JSON lisible")
+1|if not isinstance(data, dict):
+2|return block("SkillSpector n'a pas renvoyé un rapport JSON lisible")
+1|meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+1|risk = data.get("risk_assessment") if isinstance(data.get("risk_assessment"), dict) else {}
+1|complete = data.get("analysis_completeness") if isinstance(data.get("analysis_completeness"), dict) else {}
+1|summary.update(status="lu", version=safe_label(str(meta.get("skillspector_version", "?"))),
+3|recommendation=safe_label(str(risk.get("recommendation", "?"))))
+1|if isinstance(risk.get("score"), (int, float)) and not isinstance(risk.get("score"), bool):
+2|summary["score"] = risk["score"]
+1|if data.get("execution_successful") is not True:
+2|block("SkillSpector n'a pas terminé l'analyse")
+1|if meta.get("llm_requested") is not False:
+2|block("SkillSpector n'a pas confirmé l'analyse statique seule (llm_requested)")
+1|check_completeness(base, complete, report)
+1|recommendation = risk.get("recommendation")
+1|if recommendation == "DO_NOT_INSTALL":
+2|block("SkillSpector recommande de ne pas installer (score {})".format(summary["score"]))
+1|elif recommendation == "CAUTION":
+2|report.add("skillspector", WATCH, "-", 0, "SkillSpector recommande la prudence (score {})".format(
+3|summary["score"]))
+1|elif recommendation != "SAFE":
+2|block("recommandation SkillSpector inconnue : " + summary["recommendation"])
+1|elif done.returncode != 0:
+2|block("SkillSpector : code 1 avec la recommandation SAFE (contrôle strict déclenché)")
+1|issues = data.get("issues") if isinstance(data.get("issues"), list) else []
+1|summary["issues"] = len(issues)
+1|for issue in issues:
+2|if not isinstance(issue, dict):
+3|continue
+2|location = issue.get("location") if isinstance(issue.get("location"), dict) else {}
+2|report.add("skillspector:" + safe_label(str(issue.get("id", "?"))), WATCH,
+3|spector_path(base, location.get("file")), spector_line(location.get("start_line")),
+3|"SkillSpector, catégorie {}, gravité {}".format(safe_label(str(issue.get("category", "?"))),
+4|safe_label(str(issue.get("severity", "?")))))
+1|return summary
+0|
+0|
 0|def scan(project: str, ident: str) -> dict:
-1|"""Analyse le dossier en quarantaine et écrit scan.json. Verdict OK ou BLOQUÉ."""
+1|"""Analyse le dossier en quarantaine et écrit scan.json. Verdict OK ou BLOQUÉ.
+0|
+1|SkillSpector (analyse principale) puis nos règles (filet) : un seul bloquant suffit.
+1|"""
 1|target = quarantine_dir(project, ident)
 1|if os.path.islink(target):
 2|raise ForgeError("le dossier de quarantaine est un lien symbolique : {}".format(target))
@@ -563,7 +725,9 @@
 1|executables = {e.get("path") for e in entries if e.get("executable")}
 1|for rel, data in sorted(files.items()):
 2|scan_file(rel, data, rel in executables, report)
+1|summary = run_skillspector(base, report)
 1|result = report.result(manifest)
+1|result["skillspector"] = summary
 1|write_json(os.path.join(target, "scan.json"), result)
 1|return result
 0|
@@ -588,12 +752,19 @@
 1|for command in commands.values():
 2|command.add_argument("--project", required=True, help="dossier du projet")
 2|command.add_argument("--id", required=True, dest="ident", help="<catalogue>/<skill>")
+1|resolver = sub.add_parser("resolve", help="SHA complet du commit de HEAD ou d'une branche (git ls-remote)")
+1|resolver.add_argument("--repository", required=True, help="URL HTTPS du dépôt")
+1|resolver.add_argument("--ref", default="HEAD", help="HEAD (défaut) ou nom de branche")
 1|commands["fetch"].add_argument("--repository", required=True, help="URL HTTPS du dépôt")
 1|commands["fetch"].add_argument("--commit", required=True, help="SHA complet de 40 caractères")
 1|commands["fetch"].add_argument("--path", required=True, help="dossier du skill dans le dépôt")
 1|commands["fetch"].add_argument("--sha256", default=None, help="empreinte attendue (déjà approuvée)")
 1|args = parser.parse_args(argv)
 1|try:
+2|if args.command == "resolve":
+3|sha, name = resolve_commit(args.repository, args.ref)
+3|print("{}  {}".format(sha, name))
+3|return 0
 2|project = project_dir(args.project)
 2|if args.command == "fetch":
 3|manifest = fetch_skill(project, args.ident, args.repository, args.commit, args.path, args.sha256)
@@ -619,6 +790,9 @@
 1|for finding in result["findings"]:
 2|print("[{}] {}:{} {} — {}".format(finding["severity"], finding["file"], finding["line"],
 4|finding["rule"], finding["detail"]))
+1|spector = result["skillspector"]
+1|print("SkillSpector : {} — version {}, recommandation {}, score {}, {} constat(s)".format(
+2|spector["status"], spector["version"], spector["recommendation"], spector["score"], spector["issues"]))
 1|print("verdict : {} — {} bloquant(s), {} à surveiller{}".format(
 2|result["verdict"], result["blocking"], result["watch"],
 2|" ({} constat(s) répétitif(s) omis)".format(result["omitted"]) if result["omitted"] else ""))
