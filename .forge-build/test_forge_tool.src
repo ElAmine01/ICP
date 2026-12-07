@@ -305,14 +305,17 @@
 2|self.write(".claude/skills/pdf-tools/SKILL.md", ADAPTED)
 2|self.quarantine()
 1|
-1|def quarantine(self, verdict="OK", spector=None, repository=CATALOG):
+1|def quarantine(self, verdict="OK", spector=None, spector_llm=None, repository=CATALOG):
 2|fq.clean(self.project, self.IDENT)
 2|manifest = fq.store(self.project, self.IDENT, {"repository": repository, "commit": "a" * 40,
 4|"path": "skills/pdf"}, {"SKILL.md": (b"---\nname: pdf\n---\n# PDF\n", False)})
 2|spector = spector or {"status": "lu", "version": "2.13.9", "recommendation": "CAUTION", "score": 7,
 4|"issues": 1}
+2|spector_llm = spector_llm or {"status": "lu", "version": "2.13.9", "recommendation": "SAFE", "score": 3,
+4|"issues": 0}
 2|fq.write_json(os.path.join(fq.quarantine_dir(self.project, self.IDENT), "scan.json"),
-3|{"verdict": verdict, "sha256": manifest["sha256"], "skillspector": spector, "findings": []})
+3|{"verdict": verdict, "sha256": manifest["sha256"], "skillspector": spector,
+4|"skillspector_llm": spector_llm, "findings": []})
 2|return manifest
 1|
 1|def adopt(self, **changes):
@@ -331,7 +334,8 @@
 2|self.assertEqual(entry["source"], {"catalog": "anthropics", "repository": CATALOG, "commit": "a" * 40,
 3|"path": "skills/pdf"})
 2|self.assertEqual(entry["checks"], {"scanner": "OK", "security": "SUSPECT", "reviewer": "APPROUVÉ",
-3|"skillspector": {"version": "2.13.9", "recommendation": "CAUTION", "score": 7}})
+3|"skillspector": {"version": "2.13.9", "recommendation": "CAUTION", "score": 7},
+3|"skillspectorLlm": {"version": "2.13.9", "recommendation": "SAFE", "score": 3}})
 2|self.assertIn(entry, self.lock()["entries"])
 2|self.assertEqual([c["url"] for c in self.lock()["catalogs"]], [CATALOG])
 2|self.assertEqual(self.problems(), [])
@@ -350,6 +354,8 @@
 3|("version-adaptee-absente", {"skill": "absent"}, {}),
 3|("scan-bloque", {}, {"verdict": "BLOQUÉ"}),
 3|("skillspector-absent", {}, {"spector": absent}),
+3|("passe-llm-non-lancee", {}, {"spector_llm": dict(absent, status="non lancée : verdict déjà BLOQUÉ")}),
+3|("passe-llm-bloquante", {}, {"spector_llm": dict(absent, status="lu", recommendation="DO_NOT_INSTALL")}),
 3|("catalogue-non-approuve", {}, {"repository": "https://github.com/autre/skills"}),
 3|("quarantaine-modifiee", {}, None),
 2|)
@@ -371,6 +377,7 @@
 3|("commit figé", lambda e: e["source"].update(commit="main")),
 3|("catalogues de forge.lock.json", lambda e: e["source"].update(repository="https://github.com/x/y")),
 3|("recommandation SkillSpector", lambda e: e["checks"]["skillspector"].update(recommendation="DO_NOT_INSTALL")),
+3|("passe LLM de SkillSpector", lambda e: e["checks"].pop("skillspectorLlm")),
 3|("accord de l'utilisateur", lambda e: e.pop("approvedByUser")),
 2|)
 2|original = self.lock()
