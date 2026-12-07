@@ -1,0 +1,389 @@
+0|#!/usr/bin/env python3
+0|# -*- coding: utf-8 -*-
+0|"""
+0|forge_lessons : seule porte d'écriture de .claude/lessons.md (v0.5).
+
+0|Python standard uniquement (3.8+). La mémoire du projet ne doit contenir que des leçons tirées
+0|des corrections de l'utilisateur et des échecs constatés (VISION.md, « Une mémoire protégée »).
+0|Trois garanties, sans modèle de langage :
+0|  - confine-to-project bloque toute écriture directe de Claude dans .claude/lessons.md : ce
+0|   script est le seul chemin d'écriture prévu ;
+0|  - le modèle de settings.json met ses commandes d'écriture dans « ask » : Claude Code demande
+0|   l'accord de l'utilisateur à chaque leçon ajoutée ou modifiée ;
+0|  - chaque champ est contrôlé : origine admise, preuve obligatoire, longueur bornée, secrets
+0|   masqués, et refus des adresses et des motifs bloquants du scanner de quarantaine.
+
+0|Sous-commandes :
+0|  init      crée .claude/lessons.md depuis le modèle du plugin (jamais d'écrasement) ;
+0|  add       ajoute une leçon (statut « active », ou « à-vérifier » pour un échec sans preuve
+0|   du journal) et numérote L-001, L-002… ;
+0|  status    change le statut d'une leçon (active, à-vérifier, archivée) ; rien n'est supprimé ;
+0|  reviewed  inscrit la date de la dernière revue par le skill audit ;
+0|  lint      contrôle le fichier, en lecture seule (code 1 s'il y a un problème) ;
+0|  failures  liste, en lecture seule, les derniers blocages du journal avec leur référence.
+
+0|Usage : python3 forge_lessons.py <sous-commande> --project <dossier> [options]
+0|  add --origin correction-utilisateur|echec-constate --title "…" --proof "…" --context "…"
+0|   --lesson "…" [--applied "…"] [--journal <référence donnée par failures>]
+0|  status --id L-003 --status archivée
+0|Codes de sortie : 0 = fait / conforme, 1 = refusé ou problèmes trouvés, 2 = erreur d'utilisation.
+0|"""
+0|from __future__ import annotations
+
+0|import argparse
+0|import datetime
+0|import hashlib
+0|import json
+0|import os
+0|import re
+0|import sys
+0|import unicodedata
+0|from typing import Dict, List, Optional, Tuple
+
+0|SCRIPTS = os.path.dirname(os.path.abspath(__file__))
+0|DEFAULT_PLUGIN_ROOT = os.path.dirname(SCRIPTS)
+0|sys.path.insert(0, os.path.join(DEFAULT_PLUGIN_ROOT, "hooks", "lib"))
+0|import forge_common as fc  # noqa: E402  masquage des secrets, journal
+0|import forge_quarantine as fq  # noqa: E402  motifs bloquants du scanner
+0|import forge_tool as ft  # noqa: E402  lecture/écriture, empreintes, forge.lock.json
+
+0|LESSONS_REL = ".claude/lessons.md"
+0|TEMPLATE_REL = "skills/generate/templates/lessons.md"
+0|ORIGINS = ("correction-utilisateur", "echec-constate")
+0|STATUSES = ("active", "à-vérifier", "archivée")
+0|SECTIONS = (("active", "## Leçons actives"), ("à-vérifier", "## À vérifier"), ("archivée", "## Archivées"))
+0|EMPTY = {"active": "_Aucune leçon pour le moment._", "à-vérifier": "_Aucune._", "archivée": "_Aucune._"}
+0|# Champs d'une leçon, dans l'ordre du fichier : (clé, libellé, longueur maximale).
+0|FIELDS = (("date", "Date", 10), ("origin", "Origine", 30), ("proof", "Preuve", 400),
+2|("context", "Contexte", 300), ("lesson", "Leçon", 400), ("applied", "Appliquée dans", 200),
+2|("journal", "Journal", 12), ("status", "Statut", 12))
+0|LABELS = {label: key for key, label, _limit in FIELDS}
+0|REQUIRED = ("date", "origin", "proof", "context", "lesson", "applied", "status")
+0|TITLE_LIMIT = 80
+0|HEADING_RE = re.compile(r"^### (L-\d{3,}) — (.*)$")
+0|FIELD_RE = re.compile(r"^- ([^:]+?) : (.*)$")
+0|ID_RE = re.compile(r"^L-\d{3,}$")
+0|DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+0|REVIEW_RE = re.compile(r"(dernière revue par `audit` : )(\S+)")
+0|REF_RE = re.compile(r"^[0-9a-f]{12}$")
+0|SCHEME_RE = re.compile(r"\b[a-z][a-z0-9+.-]*://|\bwww\.", re.I)
+0|FAILURES_SHOWN = 20
+
+
+0|class LessonError(Exception):
+1|"""Leçon ou fichier refusé ; le message dit pourquoi."""
+
+
+0|# =============================================================================================
+0|# Lecture et écriture du fichier
+0|# =============================================================================================
+
+0|def lessons_path(project: str) -> str:
+1|return os.path.join(project, *LESSONS_REL.split("/"))
+
+
+0|def parse(text: str) -> Tuple[str, List[dict], List[str]]:
+1|"""(en-tête, leçons, anomalies). L'en-tête est tout ce qui précède « ## Leçons actives »."""
+1|marker = "\n" + SECTIONS[0][1] + "\n"
+1|index = text.find(marker)
+1|if index < 0:
+2|raise LessonError("section « {} » introuvable dans {}".format(SECTIONS[0][1], LESSONS_REL))
+1|header, body = text[:index + 1], text[index + 1:]
+1|lessons, anomalies, current = [], [], None
+1|headings = {title for _status, title in SECTIONS}
+1|for number, line in enumerate(body.split("\n"), header.count("\n") + 1):
+2|line = line.rstrip("\r")
+2|heading = HEADING_RE.match(line)
+2|if heading:
+3|current = {"id": heading.group(1), "title": heading.group(2), "fields": {}, "line": number}
+3|lessons.append(current)
+3|continue
+2|if not line.strip() or line in headings or line in EMPTY.values():
+3|continue
+2|field = FIELD_RE.match(line)
+2|if current is not None and field and field.group(1) in LABELS:
+3|key = LABELS[field.group(1)]
+3|if key in current["fields"]:
+4|anomalies.append("ligne {} : champ « {} » en double dans {}".format(number, field.group(1), current["id"]))
+3|current["fields"][key] = field.group(2)
+3|continue
+2|anomalies.append("ligne {} : texte hors du format d'une leçon".format(number))
+1|return header, lessons, anomalies
+
+
+0|def render(header: str, lessons: List[dict]) -> str:
+1|parts = [header.rstrip("\n") + "\n"]
+1|for status, title in SECTIONS:
+2|parts.append("\n" + title + "\n\n")
+2|chosen = [lesson for lesson in lessons if lesson["fields"].get("status") == status]
+2|blocks = ["### {} — {}\n".format(lesson["id"], lesson["title"]) + "".join(
+4|"- {} : {}\n".format(label, lesson["fields"][key])
+4|for key, label, _limit in FIELDS if key in lesson["fields"]) for lesson in chosen]
+2|parts.append("\n".join(blocks) if blocks else EMPTY[status] + "\n")
+1|return "".join(parts).rstrip("\n") + "\n"
+
+
+0|def load(project: str) -> Tuple[str, List[dict], List[str]]:
+1|path = lessons_path(project)
+1|if os.path.islink(path) or not os.path.isfile(path):
+2|raise LessonError("{} absent (à créer avec : forge_lessons.py init)".format(LESSONS_REL))
+1|return parse(ft.read_text(path))
+
+
+0|def save(project: str, header: str, lessons: List[dict]) -> None:
+1|"""Réécrit le fichier puis met à jour son empreinte dans forge.lock.json : une modification
+1|faite par un autre chemin reste visible pour « forge_tool.py check »."""
+1|path = lessons_path(project)
+1|if os.path.islink(path):
+2|raise LessonError("{} est un lien symbolique : refusé".format(LESSONS_REL))
+1|temporary = path + ".tmp"
+1|ft.write_text(temporary, render(header, lessons))
+1|os.replace(temporary, path)
+1|lock_path = os.path.join(project, ".claude", "forge.lock.json")
+1|lock = ft.read_json(lock_path)
+1|if isinstance(lock, dict):
+2|for entry in lock.get("entries", []):
+3|if isinstance(entry, dict) and entry.get("path") == LESSONS_REL:
+4|entry["sha256"] = ft.sha256_file(path)
+2|ft.write_json(lock_path, lock)
+
+
+0|# =============================================================================================
+0|# Contrôle d'un champ
+0|# =============================================================================================
+
+0|def text_problems(value: str) -> List[str]:
+1|"""Raisons de refuser un texte destiné à la mémoire. Ne recopie jamais le texte trouvé."""
+1|problems = []
+1|if "\n" in value or "\r" in value:
+2|problems.append("retour à la ligne")
+1|if "{{" in value or "<!--" in value:
+2|problems.append("balise de modèle ou commentaire HTML")
+1|report = fq.Report()
+1|fq.scan_characters("champ", 1, value, report)
+1|normalized = "".join(ch for ch in unicodedata.normalize("NFKC", value)
+3|if unicodedata.category(ch) != "Cf").casefold()
+1|if SCHEME_RE.search(normalized):
+2|problems.append("adresse web : une leçon ne vient jamais d'un contenu externe")
+1|for rule, severity, pattern, _detail in fq.LINE_RULES_C:
+2|if severity == fq.BLOCKING and pattern.search(normalized):
+3|report.add(rule, severity, "champ", 1, "")
+1|for rule, severity, pattern, _detail in fq.RAW_RULES_C:
+2|if severity == fq.BLOCKING and pattern.search(value):
+3|report.add(rule, severity, "champ", 1, "")
+1|problems += sorted({"motif bloquant du scanner : " + f["rule"] for f in report.findings
+3|if f["severity"] == fq.BLOCKING})
+1|if any(pattern.search(value) for pattern in ft.SECRET_PATTERNS):
+2|problems.append("valeur qui ressemble à un secret")
+1|return problems
+
+
+0|def clean_field(name: str, value: Optional[str], limit: int) -> str:
+1|value = fc.redact((value or "").strip())  # masque d'abord, puis contrôle
+1|if not value:
+2|raise LessonError("champ « {} » obligatoire".format(name))
+1|if len(value) > limit:
+2|raise LessonError("champ « {} » trop long ({} caractères, maximum {})".format(name, len(value), limit))
+1|problems = text_problems(value)
+1|if problems:
+2|raise LessonError("champ « {} » refusé : {}".format(name, ", ".join(problems)))
+1|return value
+
+
+0|# =============================================================================================
+0|# Journal : preuves d'échec
+0|# =============================================================================================
+
+0|def journal_ref(line: str) -> str:
+1|return hashlib.sha256(line.strip().encode("utf-8")).hexdigest()[:12]
+
+
+0|def journal_failures(project: str) -> List[Tuple[str, dict]]:
+1|"""(référence, entrée) des blocages du journal, du plus ancien au plus récent."""
+1|folder = os.path.join(project, fc.JOURNAL_DIR)
+1|found = []
+1|for name in (fc.JOURNAL_ARCHIVE, fc.JOURNAL_FILE):
+2|path = os.path.join(folder, name)
+2|if os.path.islink(path) or not os.path.isfile(path):
+3|continue
+2|for line in ft.read_text(path).splitlines():
+3|try:
+4|entry = json.loads(line)
+3|except ValueError:
+4|continue
+3|if isinstance(entry, dict) and entry.get("decision") == "bloquée":
+4|found.append((journal_ref(line), entry))
+1|return found
+
+
+0|# =============================================================================================
+0|# Sous-commandes
+0|# =============================================================================================
+
+0|def init(project: str, plugin_root: str) -> str:
+1|path = lessons_path(project)
+1|if os.path.lexists(path):
+2|raise LessonError("{} existe déjà : il n'est jamais écrasé".format(LESSONS_REL))
+1|text = ft.read_text(os.path.join(plugin_root, *TEMPLATE_REL.split("/")))
+1|text = text.replace("{{forge_version}}", ft.plugin_version(plugin_root))
+1|text = text.replace("{{date_iso | jamais}}", "jamais")
+1|if "{{" in text:
+2|raise LessonError("modèle {} : placeholder inconnu".format(TEMPLATE_REL))
+1|parse(text)  # le modèle doit avoir le bon format
+1|ft.write_text(path, text)
+1|return LESSONS_REL
+
+
+0|def next_id(lessons: List[dict]) -> str:
+1|numbers = [int(lesson["id"][2:]) for lesson in lessons]
+1|return "L-{:03d}".format(max(numbers, default=0) + 1)
+
+
+0|def add(project: str, origin: str, title: str, proof: str, context: str, lesson: str,
+2|applied: Optional[str] = None, journal: Optional[str] = None,
+2|today: Optional[str] = None) -> dict:
+1|if origin not in ORIGINS:
+2|raise LessonError("origine « {} » refusée : seules {} sont admises".format(origin, " et ".join(ORIGINS)))
+1|header, lessons, anomalies = load(project)
+1|if anomalies:
+2|raise LessonError("{} mal formé ({}) : lancer forge_lessons.py lint".format(LESSONS_REL, anomalies[0]))
+1|fields = {"date": today or datetime.date.today().isoformat(), "origin": origin,
+2|"proof": clean_field("preuve", proof, 400), "context": clean_field("contexte", context, 300),
+2|"lesson": clean_field("leçon", lesson, 400),
+2|"applied": clean_field("appliquée dans", applied or "aucun", 200)}
+1|status = "active"
+1|if journal:
+2|if origin != "echec-constate":
+3|raise LessonError("--journal ne s'emploie qu'avec l'origine echec-constate")
+2|if not REF_RE.match(journal) or journal not in {ref for ref, _ in journal_failures(project)}:
+3|raise LessonError("référence de journal introuvable : voir forge_lessons.py failures")
+2|fields["journal"] = journal
+1|elif origin == "echec-constate":
+2|status = "à-vérifier"  # échec sans trace vérifiable : l'utilisateur confirme plus tard
+1|fields["status"] = status
+1|entry = {"id": next_id(lessons), "title": clean_field("titre", title, TITLE_LIMIT), "fields": fields}
+1|save(project, header, lessons + [entry])
+1|return entry
+
+
+0|def set_status(project: str, ident: str, status: str) -> dict:
+1|if status not in STATUSES:
+2|raise LessonError("statut « {} » inconnu : {}".format(status, ", ".join(STATUSES)))
+1|header, lessons, anomalies = load(project)
+1|if anomalies:
+2|raise LessonError("{} mal formé ({}) : lancer forge_lessons.py lint".format(LESSONS_REL, anomalies[0]))
+1|for lesson in lessons:
+2|if lesson["id"] == ident:
+3|lesson["fields"]["status"] = status
+3|save(project, header, lessons)
+3|return lesson
+1|raise LessonError("leçon {} introuvable".format(ident))
+
+
+0|def mark_reviewed(project: str, today: Optional[str] = None) -> str:
+1|header, lessons, anomalies = load(project)
+1|if anomalies:
+2|raise LessonError("{} mal formé ({}) : lancer forge_lessons.py lint".format(LESSONS_REL, anomalies[0]))
+1|today = today or datetime.date.today().isoformat()
+1|if not REVIEW_RE.search(header):
+2|raise LessonError("ligne « dernière revue par `audit` » introuvable dans l'en-tête")
+1|save(project, REVIEW_RE.sub(lambda m: m.group(1) + today, header, count=1), lessons)
+1|return today
+
+
+0|def lint(project: str) -> List[str]:
+1|"""Problèmes du fichier ; liste vide = conforme. Lecture seule."""
+1|try:
+2|_header, lessons, problems = load(project)
+1|except LessonError as exc:
+2|return [str(exc)]
+1|refs = None
+1|seen = set()
+1|for lesson in lessons:
+2|ident, fields = lesson["id"], lesson["fields"]
+2|where = "{} (ligne {})".format(ident, lesson["line"])
+2|if ident in seen:
+3|problems.append("{} : identifiant en double".format(where))
+2|seen.add(ident)
+2|for key in REQUIRED:
+3|if not fields.get(key):
+4|problems.append("{} : champ « {} » absent".format(where, dict((k, l) for k, l, _ in FIELDS)[key]))
+2|if fields.get("origin") and fields["origin"] not in ORIGINS:
+3|problems.append("{} : origine non admise (à passer en à-vérifier ou archivée)".format(where))
+2|if fields.get("status") and fields["status"] not in STATUSES:
+3|problems.append("{} : statut inconnu".format(where))
+2|if fields.get("date") and not DATE_RE.match(fields["date"]):
+3|problems.append("{} : date invalide".format(where))
+2|if fields.get("status") == "active" and fields.get("origin") == "echec-constate" and not fields.get("journal"):
+3|problems.append("{} : échec actif sans référence au journal (confirmé par l'utilisateur ?)".format(where))
+2|if fields.get("journal"):
+3|if refs is None:
+4|refs = {ref for ref, _ in journal_failures(project)}
+3|if fields["journal"] not in refs:
+4|problems.append("{} : entrée de journal introuvable (journal tourné ou modifié)".format(where))
+2|for key, label, limit in FIELDS:
+3|value = fields.get(key, "")
+3|if len(value) > limit:
+4|problems.append("{} : champ « {} » trop long".format(where, label))
+3|found = text_problems(value) if key in ("proof", "context", "lesson", "applied") else []
+3|if found:
+4|problems.append("{} : champ « {} » : {}".format(where, label, ", ".join(found)))
+2|found = text_problems(lesson["title"])
+2|if found or len(lesson["title"]) > TITLE_LIMIT:
+3|problems.append("{} : titre refusé : {}".format(where, ", ".join(found) or "trop long"))
+1|return problems
+
+
+0|# =============================================================================================
+0|# Point d'entrée
+0|# =============================================================================================
+
+0|def main(argv: Optional[List[str]] = None) -> int:
+1|for stream in (sys.stdout, sys.stderr):
+2|if hasattr(stream, "reconfigure"):
+3|stream.reconfigure(errors="replace")
+1|parser = argparse.ArgumentParser(prog="forge_lessons",
+3|description="Seule porte d'écriture de .claude/lessons.md.")
+1|parser.add_argument("command", choices=("init", "add", "status", "reviewed", "lint", "failures"))
+1|parser.add_argument("--project", required=True, help="dossier du projet")
+1|parser.add_argument("--plugin-root", default=DEFAULT_PLUGIN_ROOT, help="racine du plugin")
+1|for option in ("origin", "title", "proof", "context", "lesson", "applied", "journal", "id", "status"):
+2|parser.add_argument("--" + option)
+1|args = parser.parse_args(argv)
+1|try:
+2|project = ft.project_dir(args.project)
+2|if args.command == "lint":
+3|problems = lint(project)
+3|for problem in problems:
+4|print("PROBLÈME : " + problem)
+3|print("{} problème(s)".format(len(problems)))
+3|return 1 if problems else 0
+2|if args.command == "failures":
+3|failures = journal_failures(project)
+3|for ref, entry in failures[-FAILURES_SHOWN:]:
+4|print("{}  {}  {}  {}  {}".format(ref, entry.get("date", "?"), entry.get("hook", "?"),
+5|entry.get("outil", "?"), fc.short(str(entry.get("raison", "")), 120)))
+3|print("{} blocage(s) au journal".format(len(failures)))
+3|return 0
+2|if args.command == "init":
+3|print("créé : " + init(project, os.path.realpath(args.plugin_root)))
+2|elif args.command == "add":
+3|entry = add(project, args.origin or "", args.title, args.proof, args.context, args.lesson,
+5|args.applied, args.journal)
+3|print("ajoutée : {} ({})".format(entry["id"], entry["fields"]["status"]))
+2|elif args.command == "status":
+3|lesson = set_status(project, args.id or "", args.status or "")
+3|print("{} : {}".format(lesson["id"], lesson["fields"]["status"]))
+2|else:
+3|print("revue enregistrée : " + mark_reviewed(project))
+2|return 0
+1|except LessonError as exc:
+2|print("REFUSÉ : {}".format(exc), file=sys.stderr)
+2|return 1
+1|except (ft.ForgeError, OSError) as exc:
+2|print("ERREUR : {}".format(exc), file=sys.stderr)
+2|return 2
+
+
+0|if __name__ == "__main__":
+1|sys.exit(main())

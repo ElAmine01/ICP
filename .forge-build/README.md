@@ -18,6 +18,8 @@ Certains fichiers Python du plugin sont écrits ici dans un format où **chaque 
 | `test_journal.src` | `tests/test_journal.py` |
 | `confine_to_project.src` | `hooks/lib/confine_to_project.py` |
 | `test_hooks.src` | `tests/test_hooks.py` |
+| `forge_lessons.src` | `scripts/forge_lessons.py` |
+| `test_forge_lessons.src` | `tests/test_forge_lessons.py` |
 
 ## Régénérer
 
