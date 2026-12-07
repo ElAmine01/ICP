@@ -13,6 +13,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 ### Modifié
 
 - `confine-to-project` bloque toute écriture de Claude dans `.claude/forge-journal/`.
+- `VISION.md` : project-forge pose le squelette Claude Code et installe une **équipe de développement** (v0.6) : chef de projet (le Claude principal, qui orchestre sans coder) et sous-agents spécialisés (architecte en opus, développeurs, testeur, relecteur, sécurité, éclaireur), skills préchargés par rôle en trois couches, briefs et rapports au format fixe, garde-fous, niveau d'autonomie « Équipe » par défaut. Principe « Chercher d'abord, adapter toujours, générer en dernier recours » ; catalogue ECC proposé par défaut (décochable) avec un kit de base ; pièces de tout type dans la liste blanche. Les *Agent Teams* ne sont pas retenues pour l'instant.
 
 ## [0.4.0] — 2026-12-07
 
