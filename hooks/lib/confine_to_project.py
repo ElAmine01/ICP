@@ -7,7 +7,8 @@ Les dossiers temporaires du système restent autorisés. Dans le projet, les éc
 directes dans .git/ sont bloquées : c'est le domaine de git (un fichier .git/hooks/* serait
 exécuté au prochain commit). Sont aussi protégés .claude/hooks/ (hooks de sécurité copiés)
 et .claude/forge-quarantine/ (skills externes en quarantaine, v0.4), ainsi que
-.claude/forge-journal/ (journal des actions sensibles, v0.5 : seuls les hooks y écrivent).
+.claude/forge-journal/ (journal des actions sensibles, v0.5 : seuls les hooks y écrivent) et
+.claude/lessons.md (mémoire du projet, v0.5 : seul scripts/forge_lessons.py l'écrit).
 Supprimer, déplacer ou changer les droits d'un dossier qui CONTIENT l'une de ces zones
 (« rm -rf .claude », « mv .claude x », « Remove-Item -Recurse .claude ») est aussi bloqué.
 
@@ -375,6 +376,11 @@ def path_problem(ctx: fc.Context, path: str) -> Optional[str]:
         # section 5), pour que Claude ne puisse ni effacer ni réécrire la trace.
         return ("{} est dans .claude/forge-journal (journal des actions sensibles ; seuls les "
             "hooks de project-forge y écrivent)".format(path))
+    if fc.is_within(path, os.path.join(ctx.project_dir, ".claude", "lessons.md")):
+        # Mémoire protégée (v0.5) : une leçon n'entre que par scripts/forge_lessons.py, qui
+        # contrôle son origine et sa preuve, et que Claude Code soumet à l'accord de l'utilisateur.
+        return ("{} est la mémoire du projet (leçons) ; pour ajouter ou modifier une leçon : "
+            "forge_lessons.py add / status, avec l'accord de l'utilisateur".format(path))
     return None
 
 
@@ -389,7 +395,7 @@ def path_problem(ctx: fc.Context, path: str) -> Optional[str]:
 # dans un parent (« cp x .claude/ », « mkdir .claude/rules ») reste autorisé.
 
 PROTECTED_ZONES = ((".git",), (".claude", "hooks"), (".claude", "forge-quarantine"),
-        (".claude", "forge-journal"))  # type: Tuple[Tuple[str, ...], ...]
+        (".claude", "forge-journal"), (".claude", "lessons.md"))  # type: Tuple[Tuple[str, ...], ...]
 RM_LIKE = frozenset({"rm", "rmdir", "unlink", "shred"})
 PERMISSION_COMMANDS = frozenset({"chmod", "chown", "chgrp"})
 PS_REMOVERS = frozenset({"remove-item", "ri", "rm", "del", "erase", "rd", "rmdir"})

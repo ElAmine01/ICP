@@ -44,6 +44,7 @@
 2|files = ["proj/src/app.py", "proj/build/x.o", "proj/README.md", "proj/.env",
 4|"proj/.env.example", "proj/certs/server.pem", "proj/a.txt", "proj/.git/HEAD",
 4|"proj/.claude/hooks/block-destructive.sh", "proj/.claude/forge-journal/journal.jsonl",
+4|"proj/.claude/lessons.md",
 4|"home/.ssh/id_rsa", "home/.ssh/id_rsa.pub", "home/.aws/credentials", "other/f.txt"]
 2|for rel in files:
 3|path = os.path.join(self.base, "home", rel) if not rel.startswith("home/") else \
@@ -430,6 +431,29 @@
 1|("bash-rm-journal", "Bash", "rm -rf .claude/forge-journal", BLOCK),
 1|("ps-journal", "PowerShell", "Clear-Content .claude/forge-journal/journal.jsonl", BLOCK),
 1|("write-journal-voisin", "Write", {"file_path": ".claude/forge-journal-notes.md", "content": "x"}, ALLOW),
+1|# Mémoire protégée (v0.5) : seul scripts/forge_lessons.py écrit .claude/lessons.md.
+1|("write-lecons", "Write", {"file_path": ".claude/lessons.md", "content": "x"}, BLOCK),
+1|("write-lecons-absolu", "Write", {"file_path": "{Pn}/.claude/lessons.md", "content": "x"}, BLOCK),
+1|("edit-lecons", "Edit", {"file_path": ".claude/lessons.md", "old_string": "a", "new_string": "b"}, BLOCK),
+1|("multiedit-lecons", "MultiEdit", {"file_path": ".claude/lessons.md", "edits": []}, BLOCK),
+1|("edit-lecons-relatif", "Edit", {"file_path": "src/../.claude/lessons.md", "old_string": "a", "new_string": "b"}, BLOCK),
+1|("bash-ajout-lecons", "Bash", "echo '### L-999 — x' >> .claude/lessons.md", BLOCK),
+1|("bash-redir-lecons", "Bash", "printf x > .claude/lessons.md", BLOCK),
+1|("bash-guillemets-lecons", "Bash", "echo x > \".claude/lessons.md\"", BLOCK),
+1|("bash-tee-lecons", "Bash", "echo x | tee -a .claude/lessons.md", BLOCK),
+1|("bash-sed-lecons", "Bash", "sed -i 's/active/archivée/' .claude/lessons.md", BLOCK),
+1|("bash-cp-lecons", "Bash", "cp a.txt .claude/lessons.md", BLOCK),
+1|("bash-mv-vers-lecons", "Bash", "mv a.txt .claude/lessons.md", BLOCK),
+1|("bash-rm-lecons", "Bash", "rm .claude/lessons.md", BLOCK),
+1|("bash-mv-lecons", "Bash", "mv .claude/lessons.md /tmp/x", BLOCK),
+1|("bash-via-cd-lecons", "Bash", "cd .claude && echo x >> lessons.md", BLOCK),
+1|("bash-enchaine-lecons", "Bash", "git status; echo x >> .claude/lessons.md", BLOCK),
+1|("bash-sudo-lecons", "Bash", "sudo tee .claude/lessons.md", BLOCK),
+1|("find-delete-lecons", "Bash", "find .claude -name 'lessons.md' -delete", BLOCK),
+1|("ps-lecons", "PowerShell", "Add-Content .claude/lessons.md 'x'", BLOCK),
+1|("ps-set-lecons", "PowerShell", "Set-Content -Path .claude/lessons.md -Value x", BLOCK),
+1|("ps-remove-lecons", "PowerShell", "Remove-Item .claude/lessons.md", BLOCK),
+1|("write-lecons-voisin", "Write", {"file_path": ".claude/lessons-notes.md", "content": "x"}, ALLOW),
 1|# Dossiers PARENTS d'une zone protégée : suppression, déplacement, droits.
 1|("rm-parent-claude", "Bash", "rm -rf .claude", BLOCK),
 1|("rm-parent-claude-slash", "Bash", "rm -rf .claude/", BLOCK),
@@ -527,6 +551,11 @@
 1|("git-rm-fichier", "Bash", "git rm src/app.py", ALLOW),
 1|("ps-remove-voisin", "PowerShell", "Remove-Item .claude/rules -Recurse", ALLOW),
 1|("ps-move-vers-claude", "PowerShell", "Move-Item a.txt .claude/notes.txt", ALLOW),
+1|# Mémoire protégée : la lire et passer par forge_lessons.py restent permis.
+1|("read-lecons", "Read", {"file_path": ".claude/lessons.md"}, ALLOW),
+1|("bash-cat-lecons", "Bash", "cat .claude/lessons.md", ALLOW),
+1|("bash-cp-depuis-lecons", "Bash", "cp .claude/lessons.md build/lessons-copy.md", ALLOW),
+1|("bash-forge-lessons", "Bash", "python3 scripts/forge_lessons.py add --project . --origin correction-utilisateur", ALLOW),
 0|]
 
 

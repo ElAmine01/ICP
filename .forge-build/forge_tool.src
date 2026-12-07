@@ -55,7 +55,7 @@
 0|ALLOWED_MODELS = frozenset({"haiku", "sonnet", "opus"})
 0|# Mots qui ne doivent jamais apparaître dans une règle « allow » : actions sensibles.
 0|SENSITIVE_ALLOW = ("git push", "WebFetch", "WebSearch", "curl", "wget", "install", "npm i ",
-2|"pip ", "rm -rf", "sudo", "deploy")
+2|"pip ", "rm -rf", "sudo", "deploy", "forge_lessons")
 0|SECRET_PATTERNS = (
 1|re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
 1|re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"),
@@ -326,6 +326,10 @@
 1|for rule in base["permissions"]["deny"]:
 2|if rule not in lists["deny"]:
 3|problems.append("settings.json : règle deny du socle absente : {}".format(rule))
+1|# Mémoire protégée (v0.5) : chaque écriture de lessons.md doit être soumise à l'utilisateur.
+1|for rule in base["permissions"]["ask"]:
+2|if "forge_lessons" in rule and rule not in lists["ask"] and rule not in lists["deny"]:
+3|problems.append("settings.json : règle ask de la mémoire protégée absente : {}".format(rule))
 1|for rule in lists["allow"]:
 2|if any(word in rule for word in SENSITIVE_ALLOW):
 3|problems.append("settings.json : action sensible dans allow : {}".format(rule))

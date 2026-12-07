@@ -33,6 +33,8 @@
 1|"test_journal.src": "tests/test_journal.py",
 1|"confine_to_project.src": "hooks/lib/confine_to_project.py",
 1|"test_hooks.src": "tests/test_hooks.py",
+1|"forge_lessons.src": "scripts/forge_lessons.py",
+1|"test_forge_lessons.src": "tests/test_forge_lessons.py",
 0|}
 0|
 0|

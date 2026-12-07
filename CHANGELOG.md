@@ -8,11 +8,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ### Ajouté
 
+- **Mémoire protégée** : `scripts/forge_lessons.py` (Python standard), seule porte d'écriture de `.claude/lessons.md`. `init` crée le fichier depuis le modèle (jamais d'écrasement) ; `add` n'admet que les origines `correction-utilisateur` et `echec-constate`, exige preuve, contexte et leçon, borne leur longueur, masque les secrets et refuse adresses web, retours à la ligne, caractères invisibles et motifs bloquants du scanner de quarantaine ; un échec n'est actif d'emblée que s'il cite un blocage du journal (`--journal`, référence donnée par `failures`), sinon il arrive « à vérifier » ; `status` change le statut sans jamais supprimer ; `reviewed` date la revue ; `lint` contrôle le fichier. Chaque écriture met à jour l'empreinte de `forge.lock.json`. Tests : `tests/test_forge_lessons.py`.
+- **Commande `/project-forge:audit`** active : contrôles déterministes (`forge_tool.py check`, `forge_lessons.py lint`, `failures`), confrontation de la configuration au dépôt, tri des leçons, rapport par gravité ; corrections appliquées une à une, seulement avec l'accord de l'utilisateur.
 - **Journal des actions sensibles** (`hooks/lib/forge_common.py`, section 5) : chaque blocage d'un hook, et chaque action sensible autorisée (installation de dépendance, accès réseau, `forge_tool.py adopt`), ajoute une ligne JSON à `.claude/forge-journal/journal.jsonl`. Secrets masqués avant troncature, un seul hook consigne chaque action autorisée, dossier qui s'ignore lui-même, aucun lien symbolique suivi, rotation à 512 Ko. Le journal ne change jamais la décision d'un hook. Tests : `tests/test_journal.py`.
 
 ### Modifié
 
 - `confine-to-project` bloque toute écriture de Claude dans `.claude/forge-journal/`.
+- `confine-to-project` bloque toute écriture, suppression ou déplacement direct de `.claude/lessons.md` par Claude (26 nouveaux cas de test : 21 bloqués, 5 permis).
+- Modèle de `settings.json` : les commandes d'écriture de `forge_lessons.py` sont dans `ask` ; `forge_tool.py check` signale leur absence, et leur présence dans `allow`.
+- Modèle de `CLAUDE.md` : section « Leçons du projet » qui charge `@.claude/lessons.md` ; seules les leçons actives s'appliquent. Skill `generate` : `lessons.md` créé par `forge_lessons.py init`.
 - `confine_to_project.py` et `tests/test_hooks.py` ont désormais une source dans `.forge-build/`.
 - `VISION.md` : project-forge pose le squelette Claude Code et installe une **équipe de développement** (v0.6) : chef de projet (le Claude principal, qui orchestre sans coder) et sous-agents spécialisés (architecte en opus, développeurs, testeur, relecteur, sécurité, éclaireur), skills préchargés par rôle en trois couches, briefs et rapports au format fixe, garde-fous, niveau d'autonomie « Équipe » par défaut. Principe « Chercher d'abord, adapter toujours, générer en dernier recours » ; catalogue ECC proposé par défaut (décochable) avec un kit de base ; pièces de tout type dans la liste blanche. Les *Agent Teams* ne sont pas retenues pour l'instant.
 

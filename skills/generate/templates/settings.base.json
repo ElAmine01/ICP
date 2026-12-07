@@ -25,7 +25,11 @@
       "WebFetch",
       "WebSearch",
       "Bash(curl *)",
-      "Bash(wget *)"
+      "Bash(wget *)",
+      "Bash(*forge_lessons.py* init*)",
+      "Bash(*forge_lessons.py* add*)",
+      "Bash(*forge_lessons.py* status*)",
+      "Bash(*forge_lessons.py* reviewed*)"
     ],
     "deny": [
       "Bash(sudo *)",

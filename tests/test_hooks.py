@@ -44,6 +44,7 @@ class Sandbox:
         files = ["proj/src/app.py", "proj/build/x.o", "proj/README.md", "proj/.env",
                 "proj/.env.example", "proj/certs/server.pem", "proj/a.txt", "proj/.git/HEAD",
                 "proj/.claude/hooks/block-destructive.sh", "proj/.claude/forge-journal/journal.jsonl",
+                "proj/.claude/lessons.md",
                 "home/.ssh/id_rsa", "home/.ssh/id_rsa.pub", "home/.aws/credentials", "other/f.txt"]
         for rel in files:
             path = os.path.join(self.base, "home", rel) if not rel.startswith("home/") else \
@@ -430,6 +431,29 @@ CONFINE_BLOCKED = [
     ("bash-rm-journal", "Bash", "rm -rf .claude/forge-journal", BLOCK),
     ("ps-journal", "PowerShell", "Clear-Content .claude/forge-journal/journal.jsonl", BLOCK),
     ("write-journal-voisin", "Write", {"file_path": ".claude/forge-journal-notes.md", "content": "x"}, ALLOW),
+    # Mémoire protégée (v0.5) : seul scripts/forge_lessons.py écrit .claude/lessons.md.
+    ("write-lecons", "Write", {"file_path": ".claude/lessons.md", "content": "x"}, BLOCK),
+    ("write-lecons-absolu", "Write", {"file_path": "{Pn}/.claude/lessons.md", "content": "x"}, BLOCK),
+    ("edit-lecons", "Edit", {"file_path": ".claude/lessons.md", "old_string": "a", "new_string": "b"}, BLOCK),
+    ("multiedit-lecons", "MultiEdit", {"file_path": ".claude/lessons.md", "edits": []}, BLOCK),
+    ("edit-lecons-relatif", "Edit", {"file_path": "src/../.claude/lessons.md", "old_string": "a", "new_string": "b"}, BLOCK),
+    ("bash-ajout-lecons", "Bash", "echo '### L-999 — x' >> .claude/lessons.md", BLOCK),
+    ("bash-redir-lecons", "Bash", "printf x > .claude/lessons.md", BLOCK),
+    ("bash-guillemets-lecons", "Bash", "echo x > \".claude/lessons.md\"", BLOCK),
+    ("bash-tee-lecons", "Bash", "echo x | tee -a .claude/lessons.md", BLOCK),
+    ("bash-sed-lecons", "Bash", "sed -i 's/active/archivée/' .claude/lessons.md", BLOCK),
+    ("bash-cp-lecons", "Bash", "cp a.txt .claude/lessons.md", BLOCK),
+    ("bash-mv-vers-lecons", "Bash", "mv a.txt .claude/lessons.md", BLOCK),
+    ("bash-rm-lecons", "Bash", "rm .claude/lessons.md", BLOCK),
+    ("bash-mv-lecons", "Bash", "mv .claude/lessons.md /tmp/x", BLOCK),
+    ("bash-via-cd-lecons", "Bash", "cd .claude && echo x >> lessons.md", BLOCK),
+    ("bash-enchaine-lecons", "Bash", "git status; echo x >> .claude/lessons.md", BLOCK),
+    ("bash-sudo-lecons", "Bash", "sudo tee .claude/lessons.md", BLOCK),
+    ("find-delete-lecons", "Bash", "find .claude -name 'lessons.md' -delete", BLOCK),
+    ("ps-lecons", "PowerShell", "Add-Content .claude/lessons.md 'x'", BLOCK),
+    ("ps-set-lecons", "PowerShell", "Set-Content -Path .claude/lessons.md -Value x", BLOCK),
+    ("ps-remove-lecons", "PowerShell", "Remove-Item .claude/lessons.md", BLOCK),
+    ("write-lecons-voisin", "Write", {"file_path": ".claude/lessons-notes.md", "content": "x"}, ALLOW),
     # Dossiers PARENTS d'une zone protégée : suppression, déplacement, droits.
     ("rm-parent-claude", "Bash", "rm -rf .claude", BLOCK),
     ("rm-parent-claude-slash", "Bash", "rm -rf .claude/", BLOCK),
@@ -527,6 +551,11 @@ CONFINE_ALLOWED = [
     ("git-rm-fichier", "Bash", "git rm src/app.py", ALLOW),
     ("ps-remove-voisin", "PowerShell", "Remove-Item .claude/rules -Recurse", ALLOW),
     ("ps-move-vers-claude", "PowerShell", "Move-Item a.txt .claude/notes.txt", ALLOW),
+    # Mémoire protégée : la lire et passer par forge_lessons.py restent permis.
+    ("read-lecons", "Read", {"file_path": ".claude/lessons.md"}, ALLOW),
+    ("bash-cat-lecons", "Bash", "cat .claude/lessons.md", ALLOW),
+    ("bash-cp-depuis-lecons", "Bash", "cp .claude/lessons.md build/lessons-copy.md", ALLOW),
+    ("bash-forge-lessons", "Bash", "python3 scripts/forge_lessons.py add --project . --origin correction-utilisateur", ALLOW),
 ]
 
 

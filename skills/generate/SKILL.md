@@ -11,7 +11,8 @@ allowed-tools: Read, Grep, Glob
   Modèles : ${CLAUDE_PLUGIN_ROOT}/skills/generate/templates/
     CLAUDE.md, settings.base.json, profile.md, lessons.md, rule.md, skill.md, agent.md,
     forge.lock.json (forme de référence ; le fichier réel est écrit par forge_tool.py).
-  Opérations déterministes : ${CLAUDE_PLUGIN_ROOT}/scripts/forge_tool.py (install-hooks, lock, check, adopt).
+  Opérations déterministes : ${CLAUDE_PLUGIN_ROOT}/scripts/forge_tool.py (install-hooks, lock, check, adopt)
+  et ${CLAUDE_PLUGIN_ROOT}/scripts/forge_lessons.py (init de la mémoire du projet, v0.5).
 -->
 
 # Génération (skill `generate`)
@@ -27,7 +28,7 @@ allowed-tools: Read, Grep, Glob
 |---|---|---|
 | `CLAUDE.md` | toi (orchestrateur) | `templates/CLAUDE.md` |
 | `.claude/settings.json` | toi | `templates/settings.base.json` + règles ci-dessous |
-| `.claude/lessons.md` | toi, seulement s'il n'existe pas | `templates/lessons.md` |
+| `.claude/lessons.md` | `forge_lessons.py init`, seulement s'il n'existe pas | `templates/lessons.md` |
 | `.claude/rules/<nom>.md` | agent `project-forge:generator` | `templates/rule.md` |
 | `.claude/skills/<nom>/SKILL.md` | agent `project-forge:generator` | `templates/skill.md` |
 | `.claude/agents/<nom>.md` | agent `project-forge:generator` | `templates/agent.md` |
@@ -42,7 +43,11 @@ Les skills externes ne sont pas récupérés ici : c'est le rôle du skill `rese
 2. **Fichier existant** : ne jamais l'écraser en silence. Montrer les différences et demander l'accord, fichier par fichier.
    - `CLAUDE.md` existant : proposer de **compléter** (ajouter les sections manquantes) plutôt que de remplacer.
    - `.claude/settings.json` existant : **fusionner** (voir plus bas).
-3. Écrire `CLAUDE.md`, `.claude/settings.json` et `.claude/lessons.md` (règles ci-dessous).
+3. Écrire `CLAUDE.md` et `.claude/settings.json` (règles ci-dessous), puis créer la mémoire du projet si elle n'existe pas :
+   ```
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/forge_lessons.py" init --project "$CLAUDE_PROJECT_DIR"
+   ```
+   Tu n'écris jamais `.claude/lessons.md` toi-même : le hook `confine-to-project` le bloque, et Claude Code demande l'accord de l'utilisateur pour chaque commande d'écriture de `forge_lessons.py`.
 4. **Règles, skills, agents** : si le plan en contient, lancer l'agent `project-forge:generator` (sans préciser de modèle) avec seulement ces lignes du plan, le chemin de `.claude/profile.md`, le résumé de l'analyse et le chemin des modèles. Reprendre ses « Signalements » dans le rapport final.
 5. **Hooks dans le projet** : si le plan le prévoit (voir « Hooks de sécurité »), lancer :
    ```
