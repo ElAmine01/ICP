@@ -19,7 +19,7 @@ allowed-tools: Read, Grep, Glob
 ## Périmètre de la v0.4
 
 - Générés : `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md`, `.claude/lessons.md`, `.claude/rules/`, `.claude/skills/`, `.claude/agents/`, `.claude/forge.lock.json`, et `.claude/hooks/` si l'option « hooks dans le projet » est retenue.
-- Skills externes : si `[autonomie.skills_externes]` vaut `ask` et qu'au moins un catalogue est approuvé, recherche par le skill `research` **après** la génération de base (étape 6). Elle exige SkillSpector installé sur le poste.
+- Skills externes : si `[autonomie.skills_externes]` vaut `ask` et qu'au moins un catalogue est approuvé, recherche par le skill `research` **après** la génération de base (étape 6). Elle exige SkillSpector installé sur le poste et le binaire `claude` (passe LLM).
 
 ## Rôle
 
