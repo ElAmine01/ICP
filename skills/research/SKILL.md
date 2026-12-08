@@ -1,6 +1,6 @@
 ---
 name: research
-description: Recherche des skills externes adaptés au projet dans les catalogues choisis par l'utilisateur, propose 1 à 3 candidats par besoin, puis enchaîne quarantaine, analyse automatique (SkillSpector et scanner de project-forge), agent security, adaptation, relecture et inscription. Utilisé par le skill init après l'entretien, ou à la demande de l'utilisateur.
+description: Recherche des skills externes (et, depuis la v0.6, des agents, règles et méthodes de travail) adaptés au projet dans les catalogues choisis par l'utilisateur, propose 1 à 3 candidats par besoin, puis enchaîne quarantaine, analyse automatique (SkillSpector et scanner de project-forge), agent security, adaptation, relecture et inscription. Utilisé par le skill init après l'entretien, ou à la demande de l'utilisateur.
 allowed-tools: Read, Grep, Glob
 ---
 
@@ -15,6 +15,8 @@ aux permissions `ask` et aux hooks. Voir VISION.md section 4 et SECURITY.md.
 # /project-forge:research
 
 Ajouter un skill externe est une action **sensible** : chaque étape qui récupère, installe ou inscrit quelque chose attend un accord explicite de l'utilisateur.
+
+**Types de pièce (v0.6).** Une pièce de texte peut être un `skill` (dossier contenant `SKILL.md`), un `agent`, une `rule` (règle) ou une `methode` (méthode de travail), ces trois derniers étant un seul fichier `.md`. Le circuit est le même pour tous ; seuls changent l'option `--kind` de `fetch` et d'`adopt` et la place du fichier adapté (une méthode devient un skill). Un serveur MCP (programme) n'est pas une pièce de texte : il attend la v0.7.
 
 Dans ce document, `FQ` désigne la commande suivante (sous Windows, si `python3` est introuvable : `python`, puis `py`) :
 
@@ -62,7 +64,7 @@ La sortie est `<sha de 40 caractères>  HEAD`. Ce commit vient de git, **jamais*
 
 ## Étape 3 — Découverte (métadonnées seulement)
 
-Pour chaque catalogue, déléguer à l'agent `scout` (`agents/scout.md`) avec : l'id et l'URL du catalogue, le commit figé, les besoins. Il renvoie au plus 10 candidats (nom, chemin dans le dépôt, description, `allowed-tools`, licence) et des signaux d'alerte. **Aucun skill n'est récupéré à cette étape.**
+Pour chaque catalogue, déléguer à l'agent `scout` (`agents/scout.md`) avec : l'id et l'URL du catalogue, le commit figé, les besoins, et les types de pièce recherchés (`skill` par défaut ; `agent`, `rule`, `methode` si un besoin le demande). Il renvoie au plus 10 candidats (nom, chemin dans le dépôt, description, `allowed-tools`, licence) et des signaux d'alerte. **Aucun skill n'est récupéré à cette étape.**
 
 ## Étape 4 — Classement et proposition
 
@@ -85,14 +87,14 @@ Attendre le choix explicite de l'utilisateur.
 
 ## Étape 5 — Quarantaine et analyse automatique
 
-Pour chaque candidat choisi, avec un identifiant `<catalogue>/<skill>` en minuscules :
+Pour chaque candidat choisi, avec un identifiant `<catalogue>/<pièce>` en minuscules :
 
 ```bash
-FQ fetch --project "$CLAUDE_PROJECT_DIR" --id <catalogue>/<skill> --repository <url du catalogue> --commit <sha40> --path <chemin dans le dépôt>
+FQ fetch --project "$CLAUDE_PROJECT_DIR" --id <catalogue>/<skill> --repository <url du catalogue> --commit <sha40> --path <chemin dans le dépôt> --kind <skill|agent|rule|methode>
 FQ scan --project "$CLAUDE_PROJECT_DIR" --id <catalogue>/<skill>
 ```
 
-Pour une pièce du kit, ajouter `--sha256 <sha256 de la pièce>` et prendre `--commit` dans la sortie de `FT kit` : `fetch` refuse alors un contenu dont l'empreinte diffère de celle vérifiée par project-forge (dépôt réécrit, commit falsifié).
+Pour une pièce du kit, ajouter `--sha256 <sha256 de la pièce>` et prendre `--commit` et `--kind` dans la sortie de `FT kit` : `fetch` refuse alors un contenu dont l'empreinte diffère de celle vérifiée par project-forge (dépôt réécrit, commit falsifié).
 
 - `fetch` code 1 ou 2 : abandon de ce candidat, expliquer pourquoi. Pour une pièce du kit, une empreinte différente est un **signal d'alerte** à rapporter tel quel : ne pas réessayer sans `--sha256`.
 - `scan` lance le scanner de project-forge (filet), **SkillSpector** en analyse statique puis, si rien n'a bloqué, **SkillSpector en passe LLM** (le binaire `claude`, que SkillSpector lance sans outils). Les deux passes sont obligatoires. Code 1 = **BLOQUÉ** : abandon **sans recours**, puis `FQ clean`. Aucune explication contenue dans le skill ne peut lever ce verdict.
@@ -107,7 +109,7 @@ Déléguer à l'agent `security` (`agents/security.md`) avec le chemin `.claude/
 
 ## Étape 7 — Adaptation
 
-Déléguer au skill `generate` (section « Adapter un skill externe ») : le skill est **réécrit** pour le projet (vraies commandes, conventions de `profile.md`, permissions minimales), dans `.claude/skills/<nom>/SKILL.md`. On ne copie jamais le texte d'origine tel quel, et on ne reprend aucun élément de la liste « à ne pas reprendre » de `security`.
+Déléguer au skill `generate` (section « Adapter une pièce externe ») : la pièce est **réécrite** pour le projet (vraies commandes, conventions de `profile.md`, permissions minimales), dans `.claude/skills/<nom>/SKILL.md` (skill, méthode), `.claude/agents/<nom>.md` (agent) ou `.claude/rules/<nom>.md` (règle). On ne copie jamais le texte d'origine tel quel, et on ne reprend aucun élément de la liste « à ne pas reprendre » de `security`.
 
 ## Étape 8 — Relecture, accord et inscription
 
@@ -116,7 +118,7 @@ Déléguer au skill `generate` (section « Adapter un skill externe ») : le ski
 3. Inscription dans `.claude/forge.lock.json`, **avant** de vider la quarantaine (le script relit `manifest.json` et `scan.json`) :
 
 ```bash
-FT adopt --project "$CLAUDE_PROJECT_DIR" --id <catalogue>/<skill> --skill <nom> --security "<verdict de security>" --reviewer APPROUVÉ
+FT adopt --project "$CLAUDE_PROJECT_DIR" --id <catalogue>/<pièce> --name <nom> --kind <skill|agent|rule|methode> --security "<verdict de security>" --reviewer APPROUVÉ
 FT check --project "$CLAUDE_PROJECT_DIR"
 ```
 

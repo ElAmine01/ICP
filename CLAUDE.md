@@ -34,7 +34,7 @@ hooks/fetch-allowlist.sh  # v0.4 — WebFetch de scout limité aux catalogues ap
 hooks/lib/            # logique Python des hooks ; forge_common.py : outils partagés + journal (v0.5)
 registry/allowlist.json      # v0.4 — sources externes autorisées (commit figé + empreinte) ; v0.6 — catalogues proposés et kit de base (proposed)
 scripts/forge_tool.py        # v0.3 — install-hooks, lock, check ; adopt (v0.4) ; team, kit (v0.6) (Python standard)
-scripts/forge_quarantine.py  # v0.4 — resolve, fetch au commit figé, scan (SkillSpector + filet), clean
+scripts/forge_quarantine.py  # v0.4 — resolve, fetch au commit figé, scan (SkillSpector + filet), clean ; v0.6 — agents, règles, méthodes (--kind)
 scripts/forge_lessons.py     # v0.5 — seule porte d'écriture de .claude/lessons.md (init, add, status, reviewed, lint, failures)
 tests/  # tests automatiques des hooks
 .forge-build/  # sources à indentation explicite (N|code) + indent.py ; voir son README

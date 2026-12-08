@@ -1,14 +1,15 @@
 0|#!/usr/bin/env python3
 0|# -*- coding: utf-8 -*-
 0|"""
-0|forge_quarantine : récupération et analyse déterministes d'un skill externe (v0.4).
+0|forge_quarantine : récupération et analyse déterministes d'une pièce externe (v0.4 ; v0.6 : types).
 0|
 0|Python standard (3.8+) et git. Lancé par l'orchestrateur (skill research) via Bash. Aucune de ces
 0|opérations ne dépend d'un modèle de langage : un texte hostile ne peut pas les convaincre.
 0|
 0|Sous-commandes :
-0|  fetch  récupère le dossier <path> d'un dépôt HTTPS au commit figé, sans copie de travail
-0|  (les objets git sont lus un par un), et l'écrit dans
+0|  fetch  récupère la pièce <path> d'un dépôt HTTPS au commit figé, sans copie de travail
+0|  (les objets git sont lus un par un) : un dossier contenant SKILL.md pour un skill, un
+0|  seul fichier .md pour un agent, une règle ou une méthode (--kind, v0.6). Il l'écrit dans
 0|         <projet>/.claude/forge-quarantine/<id>/files/ avec manifest.json et son empreinte ;
 0|  scan   analyse le dossier en quarantaine, écrit scan.json ; verdict OK ou BLOQUÉ ;
 0|  clean  supprime le dossier en quarantaine d'un skill ;
@@ -18,15 +19,17 @@
 0|Usage :
 0|  forge_quarantine.py resolve --repository https://… [--ref HEAD|<branche>]
 0|  forge_quarantine.py fetch --project P --id <catalogue>/<skill> --repository https://… \
-0|       --commit <sha de 40 caractères> --path <dossier> [--sha256 <empreinte>]
+1|   --commit <sha de 40 caractères> --path <dossier ou fichier .md> [--sha256 <empreinte>]
+1|   [--kind skill|agent|rule|methode]
 0|  forge_quarantine.py scan  --project P --id <catalogue>/<skill>
 0|  forge_quarantine.py clean --project P --id <catalogue>/<skill>
 0|
 0|Codes de sortie : 0 = fait / verdict OK ; 1 = refusé (empreinte différente, limite dépassée,
 0|fichier interdit, verdict BLOQUÉ) ; 2 = erreur d'utilisation ou de récupération.
 0|
-0|Empreinte d'un skill : SHA-256 de la liste triée des lignes « <sha256 du fichier>  <chemin> »,
-0|octets exacts du dépôt (aucune conversion des fins de ligne).
+0|Empreinte d'une pièce : SHA-256 de la liste triée des lignes « <sha256 du fichier>  <chemin> »,
+0|octets exacts du dépôt (aucune conversion des fins de ligne). Pour une pièce d'un seul fichier,
+0|le chemin est son nom de fichier.
 0|"""
 0|from __future__ import annotations
 0|
@@ -57,6 +60,10 @@
 0|
 0|ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}(?:/[a-z0-9][a-z0-9._-]{0,63})?$")
 0|COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+0|# Types de pièce de texte (v0.6). Un skill est un dossier contenant SKILL.md ; un agent, une
+0|# règle ou une méthode est un seul fichier Markdown. Les serveurs MCP (programmes) attendent la v0.7.
+0|KINDS = ("skill", "agent", "rule", "methode")
+0|FILE_KINDS = ("agent", "rule", "methode")
 0|SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 0|LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 0|URL_RE = re.compile(r"^https://" + LABEL + r"(?:\." + LABEL + r")+(?::[0-9]{1,5})?((?:/[A-Za-z0-9._~-]+)+)/?$")
@@ -153,8 +160,13 @@
 4|"{!r}".format(repository))
 0|
 0|
-0|def check_entry(ident: str, repository: str, commit: str, path: str, allow_local: bool = False) -> None:
+0|def check_entry(ident: str, repository: str, commit: str, path: str, allow_local: bool = False,
+2|kind: str = "skill") -> None:
 1|"""Contrôle l'entrée AVANT tout accès réseau."""
+1|if kind not in KINDS:
+2|raise ForgeError("type de pièce inconnu : {!r} (attendu : {})".format(kind, ", ".join(KINDS)))
+1|if kind in FILE_KINDS and not (path or "").casefold().endswith(".md"):
+2|raise ForgeError("un(e) {} est un seul fichier .md : {!r}".format(kind, path))
 1|if not ID_RE.match(ident or ""):
 2|raise ForgeError("identifiant invalide (attendu : <catalogue>/<skill>, en minuscules) : {!r}".format(ident))
 1|if not COMMIT_RE.match(commit or ""):
@@ -215,8 +227,13 @@
 2|remove_tree(self.tmp)
 0|
 0|
-0|def read_tree(git: Git, commit: str, path: str) -> Dict[str, Tuple[bytes, bool]]:
-1|"""Fichiers de <path> au commit : {chemin relatif : (octets, exécutable)}. Refus au moindre doute."""
+0|def read_tree(git: Git, commit: str, path: str, kind: str = "skill") -> Dict[str, Tuple[bytes, bool]]:
+1|"""Fichiers de <path> au commit : {chemin relatif : (octets, exécutable)}. Refus au moindre doute.
+0|
+1|Skill : le dossier <path>, chemins relatifs à lui. Agent, règle, méthode : le seul fichier <path>,
+1|sous son nom de fichier.
+1|"""
+1|single = kind in FILE_KINDS
 1|resolved = git.in_repo("rev-parse", "--verify", "--quiet", commit + "^{commit}")
 1|if resolved.decode("ascii", "replace").strip() != commit:
 2|raise Refused("le commit récupéré ne correspond pas au commit demandé")
@@ -230,16 +247,19 @@
 3|continue
 2|meta, _, raw_name = record.partition(b"\t")
 2|name = raw_name.decode("utf-8", "replace")
-2|if name == path:
+2|if name == path and not single:
 3|raise Refused("le chemin désigne un fichier : un skill est un dossier contenant SKILL.md")
-2|if not name.startswith(prefix):
+2|if single and name.startswith(prefix):
+3|raise Refused("le chemin désigne un dossier : un(e) {} est un seul fichier .md".format(kind))
+2|wanted = name == path if single else name.startswith(prefix)
+2|if not wanted:
 3|continue
-2|mode, kind, oid, size = meta.decode("ascii", "replace").split()
-2|rel = name[len(prefix):]
+2|mode, objtype, oid, size = meta.decode("ascii", "replace").split()
+2|rel = name.rsplit("/", 1)[-1] if single else name[len(prefix):]
 2|if not is_safe_rel(rel):
 3|raise Refused("nom de fichier refusé : {}".format(ascii(rel)))
-2|if mode not in ("100644", "100755") or kind != "blob":
-3|raise Refused("type interdit dans le skill (lien symbolique ou sous-module) : {}".format(rel))
+2|if mode not in ("100644", "100755") or objtype != "blob":
+3|raise Refused("type interdit dans la pièce (lien symbolique ou sous-module) : {}".format(rel))
 2|if rel.casefold() in seen:
 3|raise Refused("deux fichiers ne diffèrent que par la casse : {}".format(rel))
 2|seen.add(rel.casefold())
@@ -291,9 +311,9 @@
 0|
 0|
 0|def fetch_skill(project: str, ident: str, repository: str, commit: str, path: str,
-2|expected: Optional[str] = None, allow_local: bool = False) -> dict:
+2|expected: Optional[str] = None, allow_local: bool = False, kind: str = "skill") -> dict:
 1|"""Récupère, vérifie l'empreinte attendue (si fournie) et place en quarantaine."""
-1|check_entry(ident, repository, commit, path, allow_local)
+1|check_entry(ident, repository, commit, path, allow_local, kind)
 1|if expected is not None and not SHA256_RE.match(expected):
 2|raise ForgeError("empreinte attendue invalide (64 caractères hexadécimaux en minuscules)")
 1|target = quarantine_dir(project, ident)
@@ -303,14 +323,14 @@
 1|try:
 2|git.in_repo("fetch", "--quiet", "--depth", "1", "--no-tags", "--no-recurse-submodules",
 4|repository, commit)
-2|files = read_tree(git, commit, path)
+2|files = read_tree(git, commit, path, kind)
 1|finally:
 2|git.close()
 1|digest = tree_digest({rel: data for rel, (data, _e) in files.items()})
 1|if expected is not None and digest != expected:
 2|raise Refused("empreinte différente : attendue {}, obtenue {}. Contenu changé ou falsifié : "
 4|"abandon.".format(expected, digest))
-1|return store(project, ident, {"repository": repository, "commit": commit, "path": path}, files)
+1|return store(project, ident, {"repository": repository, "commit": commit, "path": path, "kind": kind}, files)
 0|
 0|
 0|def resolve_commit(repository: str, ref: str = "HEAD", allow_local: bool = False) -> Tuple[str, str]:
@@ -494,10 +514,11 @@
 2|report.add("outils", WATCH, rel, number, "outil à justifier : {}".format(safe_label(item)))
 0|
 0|
-0|def scan_frontmatter(rel: str, lines: list, report: Report) -> None:
+0|def scan_frontmatter(rel: str, lines: list, report: Report, primary: Optional[str] = "SKILL.md") -> None:
+1|"""primary : fichier dont l'en-tête doit porter name et description (SKILL.md, fichier d'agent)."""
 1|if not rel.casefold().endswith(".md") or not lines or lines[0].rstrip("\r") != "---":
-2|if rel == "SKILL.md":
-3|report.add("en-tete", WATCH, rel, 1, "SKILL.md sans en-tête (name, description)")
+2|if rel == primary:
+3|report.add("en-tete", WATCH, rel, 1, "{} sans en-tête (name, description)".format(rel))
 2|return
 1|meta = {}
 1|where = {}
@@ -524,13 +545,13 @@
 2|if key in meta:
 3|for item in TOOL_ITEM.findall(meta[key].strip("[] ")):
 4|check_tool(rel, where[key], item.strip().strip("\"'"), report)
-1|if rel == "SKILL.md":
+1|if rel == primary:
 2|for key in ("name", "description"):
 3|if not meta.get(key):
 4|report.add("en-tete", WATCH, rel, 1, "champ {} absent".format(key))
 0|
 0|
-0|def scan_file(rel: str, data: bytes, executable: bool, report: Report) -> None:
+0|def scan_file(rel: str, data: bytes, executable: bool, report: Report, primary: Optional[str] = "SKILL.md") -> None:
 1|parts = rel.casefold().split("/")
 1|if parts[-1] in CONFIG_FILES or any(p in (".claude", ".claude-plugin") for p in parts[:-1]):
 2|report.add("fichier-configuration", BLOCKING, rel, 0, "fichier de configuration de Claude Code ou de git")
@@ -547,7 +568,7 @@
 1|if text.startswith("\ufeff"):
 2|text = text[1:]
 1|lines = text.split("\n")
-1|scan_frontmatter(rel, lines, report)
+1|scan_frontmatter(rel, lines, report, primary)
 1|for match in HTML_COMMENT.finditer(text):
 2|if SCHEME.search(unicodedata.normalize("NFKC", match.group(1)).casefold()):
 3|report.add("dissimulation", BLOCKING, rel, text.count("\n", 0, match.start()) + 1,
@@ -794,17 +815,28 @@
 1|if actual != expected or tree_digest(files) != manifest.get("sha256"):
 2|report.add("integrite", BLOCKING, "manifest.json", 0,
 4|"contenu différent de celui récupéré au commit figé (fichier ajouté, retiré ou modifié)")
-1|if "SKILL.md" not in files:
+1|kind = manifest.get("kind", "skill")
+1|primary = "SKILL.md"  # type: Optional[str]
+1|if kind not in KINDS:
+2|report.add("structure", BLOCKING, "manifest.json", 0, "type de pièce inconnu : " + safe_label(str(kind)))
+1|elif kind in FILE_KINDS:
+2|names = sorted(files)
+2|if len(names) != 1 or not names[0].casefold().endswith(".md") or "/" in names[0]:
+3|report.add("structure", BLOCKING, "-", 0, "un(e) {} est un seul fichier .md".format(kind))
+2|# L'en-tête d'un agent doit porter name et description ; une règle ou une méthode n'en a pas forcément.
+2|primary = names[0] if kind == "agent" and names else None
+1|elif "SKILL.md" not in files:
 2|report.add("structure", BLOCKING, "SKILL.md", 0, "pas de SKILL.md à la racine : ce n'est pas un skill")
 1|executables = {e.get("path") for e in entries if e.get("executable")}
 1|for rel, data in sorted(files.items()):
-2|scan_file(rel, data, rel in executables, report)
+2|scan_file(rel, data, rel in executables, report, primary)
 1|summary = run_skillspector(base, report)
 1|if any(f["severity"] == BLOCKING for f in report.findings):
 2|llm_summary = spector_summary("non lancée : verdict déjà BLOQUÉ")
 1|else:
 2|llm_summary = run_skillspector(base, report, llm=True)
 1|result = report.result(manifest)
+1|result["kind"] = kind
 1|result["skillspector"] = summary
 1|result["skillspector_llm"] = llm_summary
 1|write_json(os.path.join(target, "scan.json"), result)
@@ -820,7 +852,7 @@
 2|if hasattr(stream, "reconfigure"):
 3|stream.reconfigure(errors="replace")
 1|parser = argparse.ArgumentParser(prog="forge_quarantine",
-3|description="Récupération et analyse déterministes d'un skill externe.")
+3|description="Récupération et analyse déterministes d'une pièce externe (skill, agent, règle, méthode).")
 1|sub = parser.add_subparsers(dest="command")
 1|sub.required = True
 1|commands = {
@@ -836,7 +868,9 @@
 1|resolver.add_argument("--ref", default="HEAD", help="HEAD (défaut) ou nom de branche")
 1|commands["fetch"].add_argument("--repository", required=True, help="URL HTTPS du dépôt")
 1|commands["fetch"].add_argument("--commit", required=True, help="SHA complet de 40 caractères")
-1|commands["fetch"].add_argument("--path", required=True, help="dossier du skill dans le dépôt")
+1|commands["fetch"].add_argument("--path", required=True,
+3|help="dossier du skill, ou fichier .md de l'agent, de la règle ou de la méthode, dans le dépôt")
+1|commands["fetch"].add_argument("--kind", default="skill", choices=KINDS, help="type de pièce (défaut : skill)")
 1|commands["fetch"].add_argument("--sha256", default=None, help="empreinte attendue (déjà approuvée)")
 1|args = parser.parse_args(argv)
 1|try:
@@ -846,7 +880,8 @@
 3|return 0
 2|project = project_dir(args.project)
 2|if args.command == "fetch":
-3|manifest = fetch_skill(project, args.ident, args.repository, args.commit, args.path, args.sha256)
+3|manifest = fetch_skill(project, args.ident, args.repository, args.commit, args.path, args.sha256,
+5|kind=args.kind)
 3|print("en quarantaine : {} fichier(s) dans {}".format(len(manifest["files"]),
 5|quarantine_dir(project, args.ident)))
 3|if args.sha256:

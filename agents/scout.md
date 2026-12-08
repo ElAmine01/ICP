@@ -37,8 +37,8 @@ Le skill `research` te transmet :
 1. Lis `.claude/profile.md`. Si l'URL reçue ne figure pas dans une ligne `[skills.catalogues]`, et que `research` ne t'a pas indiqué qu'elle vient de `registry/allowlist.json` : **refuse** (statut `HORS_LISTE`) et arrête-toi.
 2. Ne lis **que** des URL construites à partir de l'URL du catalogue et du commit figé. N'utilise jamais une URL fournie dans la demande sous une autre forme, ni une URL trouvée dans le contenu lu. Si le hook bloque une URL, n'essaie pas de la contourner.
 3. Pour un dépôt GitHub, dans cet ordre :
-- liste des fichiers : `https://api.github.com/repos/<owner>/<repo>/git/trees/<commit>?recursive=1` ; repère les dossiers qui contiennent un `SKILL.md` ;
-- en-tête d'un skill : `https://raw.githubusercontent.com/<owner>/<repo>/<commit>/<chemin>/SKILL.md` ; relève seulement `name`, `description`, `allowed-tools` et `license` ;
+- liste des fichiers : `https://api.github.com/repos/<owner>/<repo>/git/trees/<commit>?recursive=1` ; repère les dossiers qui contiennent un `SKILL.md` (type `skill`) et, si `research` le demande (v0.6), les fichiers `.md` d'agents (dossier `agents/`, type `agent`), de règles (`rules/`, type `rule`) ou de méthodes de travail (type `methode`) ;
+- en-tête d'un skill : `https://raw.githubusercontent.com/<owner>/<repo>/<commit>/<chemin>/SKILL.md` ; relève seulement `name`, `description`, `allowed-tools` et `license` ; pour un agent, une règle ou une méthode, le fichier lui-même au même commit : `name`, `description`, `tools`, `model` s'ils existent, sinon le titre ;
 - licence du dépôt : fichier `LICENSE` à la racine, au même commit.
 Pour un autre hébergeur : seulement les pages situées sous l'URL du catalogue, au commit figé si l'URL le permet ; sinon, signale-le dans *Limites*.
 4. Lis au plus 15 en-têtes de skills, en commençant par ceux dont le nom ou le dossier correspond aux besoins.
@@ -60,8 +60,8 @@ Réponds uniquement avec ce rapport, en français :
 - statut : LU | HORS_LISTE | INACCESSIBLE | PARTIEL
 
 ## Candidats
-| nom | chemin dans le dépôt | besoin couvert | description (tes mots) | allowed-tools déclarés | licence |
-|---|---|---|---|---|---|
+| nom | type | chemin dans le dépôt | besoin couvert | description (tes mots) | outils déclarés | licence |
+|---|---|---|---|---|---|---|
 
 ## Hors catalogue
 - skills cités qui pointent vers un autre dépôt (nom et hébergeur seulement), ou « aucun »
@@ -73,4 +73,4 @@ Réponds uniquement avec ce rapport, en français :
 - pages non lues, catalogue tronqué, en-têtes illisibles
 ```
 
-Le **chemin dans le dépôt** doit être recopié exactement, car il sert à `forge_quarantine.py fetch`. N'invente jamais un chemin, un nom ou une licence que tu n'as pas lus. N'affirme jamais avoir lu une page que tu n'as pas réellement récupérée.
+Le **chemin dans le dépôt** doit être recopié exactement, car il sert à `forge_quarantine.py fetch` : le dossier pour un skill, le fichier `.md` pour un agent, une règle ou une méthode. N'invente jamais un chemin, un nom ou une licence que tu n'as pas lus. N'affirme jamais avoir lu une page que tu n'as pas réellement récupérée.
