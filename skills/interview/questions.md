@@ -51,13 +51,12 @@ project-forge installe une équipe de sous-agents adaptée au domaine (`VISION.m
 | Id | Question | Poser si | Choix proposés | Utilisé pour |
 |---|---|---|---|---|
 | [equipe.profil] | Quelle équipe de départ correspond à votre projet ? | toujours ; proposer le profil dont `types` contient `[projet.type]` | profils livrés (application · roblox · video-blender · retro-ingenierie) · aucune équipe | rôles proposés dans le plan (`forge_tool.py team`) ; « je ne sais pas » ou « aucune » : pas d'équipe |
-| [equipe.taille] | Quelle taille d'équipe ? | `[equipe.profil]` ≠ aucune | petit (le moins de rôles) · moyen · grand (tous les rôles) | rôles retenus ; défaut si « je ne sais pas » : petit |
 | [equipe.fini] | Quand une tâche est-elle « finie » pour ce projet ? | `[equipe.profil]` ≠ aucune ; proposer le critère du profil (`fini`), avec la commande qui le mesure si elle existe | critère du profil · critère ajusté (préciser) | skill `mission` (critère de « fini », commande de vérification) |
 | [equipe.autonomie] | Quel niveau d'autonomie pour l'équipe ? | `[equipe.profil]` ≠ aucune | equipe (le chef déploie et l'équipe produit sans demander ; accord pour le plan, les pièces externes et la livraison) · prudent (chaque modification et chaque commit sont soumis à l'utilisateur) | skill `mission` ; `[autonomie.edition]` et `[autonomie.commit]` proposés en conséquence ; défaut : equipe |
 
 Règles propres à cette section :
 
-- Présenter les rôles du profil pour la taille proposée (nom, modèle, mission) avant de demander la confirmation.
+- Présenter **tous** les rôles du profil (nom, modèle, mission) avant de demander la confirmation : l'équipe est complète dès le départ, quelle que soit la taille du projet. Le chef de projet ne déploie ensuite que les rôles utiles à chaque mission ; un rôle installé et inutilisé ne coûte rien.
 - Un rôle peut être retiré ou ajouté **dans le plan** ; le profil livré ne change pas.
 - `[equipe.autonomie]` = prudent : proposer `ask` pour `[autonomie.edition]` et `[autonomie.commit]` ; equipe : `allow` pour les deux. L'utilisateur peut encore les ajuster en section 4, sauf qu'un niveau prudent n'admet jamais `allow` (`forge_tool.py check` le refuse).
 - Le niveau « autonome » de `VISION.md` (adoption sans accord d'une pièce de texte) n'est pas encore proposé.

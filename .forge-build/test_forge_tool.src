@@ -534,20 +534,26 @@
 3|covered |= set(ft.load_team(ROOT, ident)["types"])
 2|self.assertEqual(sorted(t for t in offered if not t.startswith("autre")), sorted(covered))
 1|
-1|def test_team_for_size(self):
-2|team = ft.team_for_size(ft.load_team(ROOT, "retro-ingenierie"), "petit")
+1|def test_full_team(self):
+2|"""L'équipe est complète dès le départ : tous les rôles du profil, quelle que soit la taille."""
+2|team = ft.full_team(ft.load_team(ROOT, "retro-ingenierie"))
 2|names = [r["nom"] for r in team["roles"]]
-2|self.assertEqual(names, ["analyste-binaire", "redacteur", "verificateur"])
+2|self.assertEqual(names, ["analyste-binaire", "explorateur", "redacteur", "developpeur-outils", "verificateur"])
+2|self.assertNotIn("taille", team)
 2|analyst = team["roles"][0]
 2|self.assertEqual((analyst["modele"], analyst["outils"]), ("opus", ["Read", "Grep", "Glob"]))
 2|self.assertEqual(analyst["skills"], ["conventions-projet", "metier-analyste-binaire", "outils-desassembleur"])
 2|shared = {s["nom"]: s["roles"] for s in team["skills"]}
 2|self.assertEqual(shared["conventions-projet"], names)
-2|grand = ft.team_for_size(ft.load_team(ROOT, "application"), "grand")
-2|self.assertEqual({s["nom"]: s["roles"] for s in grand["skills"]}["outils-langage"],
+2|application = ft.full_team(ft.load_team(ROOT, "application"))
+2|self.assertEqual([r["nom"] for r in application["roles"]],
+3|["architecte", "explorateur", "developpeur", "testeur", "relecteur", "securite"])
+2|self.assertEqual({s["nom"]: s["roles"] for s in application["skills"]}["outils-langage"],
 3|["developpeur", "testeur"])
-2|with self.assertRaises(ft.ForgeError):
-3|ft.team_for_size(ft.load_team(ROOT, "application"), "enorme")
+2|for ident in ft.list_teams(ROOT):
+3|with self.subTest(profil=ident):
+4|data = ft.load_team(ROOT, ident)
+4|self.assertEqual(len(ft.full_team(data)["roles"]), len(data["roles"]))
 1|
 1|def test_unknown_profile(self):
 2|for ident in ("inconnu", "../agents/scout", "", None):
@@ -560,6 +566,10 @@
 2|def changed(index, **values):
 3|data = json.loads(json.dumps(base))
 3|data["roles"][index].update(values)
+3|return data
+2|def without_producers():
+3|data = changed(2, outils=["Read", "Grep", "Glob"])
+3|data["roles"][3]["outils"] = ["Read", "Grep", "Glob"]
 3|return data
 2|cases = [
 3|("modele-inherit", changed(1, modele="inherit")),
@@ -575,13 +585,12 @@
 3|("nom-chef", changed(1, nom="chef-de-projet")),
 3|("nom-invalide", changed(1, nom="../x")),
 3|("nom-double", changed(1, nom="redacteur")),
-3|("taille-inconnue", changed(1, tailles=["enorme"])),
-3|("sans-taille", changed(1, tailles=[])),
+3|("cle-tailles", changed(1, tailles=["grand"])),
 3|("mcp-installe", changed(0, mcp={"outil": "Ghidra", "version": "v0.6"})),
 3|("skill-outil-incoherent", changed(3, skills={"metier": None, "outils": {"id": "desassembleur", "besoin": "autre"}})),
 3|("cle-en-trop", changed(1, permission="bypassPermissions")),
-3|("sans-verification-petit", changed(4, tailles=["grand"])),
-3|("sans-production-petit", changed(2, tailles=["grand"])),
+3|("sans-verification", changed(4, verifie=False)),
+3|("sans-production", without_producers()),
 3|("id-different", dict(base, id="autre")),
 3|("sans-fini", dict(base, fini="")),
 3|("sans-roles", dict(base, roles=[])),
@@ -593,12 +602,14 @@
 1|def test_command_line(self):
 2|env = dict(os.environ, PYTHONIOENCODING="utf-8")
 2|script = os.path.join(ROOT, "scripts", "forge_tool.py")
-2|done = subprocess.run([sys.executable, script, "team", "--project", ROOT, "--profile", "roblox",
-3|"--size", "moyen"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+2|done = subprocess.run([sys.executable, script, "team", "--project", ROOT, "--profile", "roblox"],
+3|stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
 2|self.assertEqual(done.returncode, 0, done.stderr)
-2|self.assertEqual(json.loads(done.stdout.decode("utf-8"))["profil"], "roblox")
-2|bad = subprocess.run([sys.executable, script, "team", "--project", ROOT, "--profile", "inconnu",
-3|"--size", "moyen"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+2|team = json.loads(done.stdout.decode("utf-8"))
+2|self.assertEqual(team["profil"], "roblox")
+2|self.assertEqual(len(team["roles"]), len(ft.load_team(ROOT, "roblox")["roles"]))
+2|bad = subprocess.run([sys.executable, script, "team", "--project", ROOT, "--profile", "inconnu"],
+3|stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
 2|self.assertEqual(bad.returncode, 2)
 0|
 0|
@@ -628,7 +639,7 @@
 3|"ecc/typescript-patterns": "outils-langage",
 2|})
 2|# Chaque skill servi est bien un skill de l'équipe (noms de forge_tool.py team).
-2|team = {s["nom"] for s in ft.team_for_size(ft.load_team(ROOT, "application"), "grand")["skills"]}
+2|team = {s["nom"] for s in ft.full_team(ft.load_team(ROOT, "application"))["skills"]}
 2|self.assertLessEqual(set(skills.values()), team)
 2|self.assertEqual(len(ft.kit_for(ft.load_registry(ROOT), "application")[0]["pieces"]), 8)
 2|self.assertEqual(ft.kit_for(ft.load_registry(ROOT), "application", [])[0]["pieces"][-1]["id"],

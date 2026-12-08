@@ -16,15 +16,15 @@ Sous-commandes :
   adopt          inscrit dans forge.lock.json une pièce externe adaptée (v0.4 ; agent, règle et
    méthode en v0.6), après avoir revérifié la quarantaine (empreinte, type, scan.json OK,
    SkillSpector lu, catalogue approuvé) ;
-  team           équipe de départ d'un domaine (v0.6) : rôles retenus pour une taille de projet et
-   skills à préparer, d'après skills/generate/teams/<profil>.json, vérifié au passage ;
+  team           équipe de départ d'un domaine (v0.6) : tous les rôles du profil, quelle que soit la
+   taille du projet, et skills à préparer, d'après skills/generate/teams/<profil>.json, vérifié au passage ;
   kit            catalogues proposés pour un profil d'équipe (v0.6) et pièces de leur kit de base
    (commit figé, empreinte, skill servi), d'après registry/allowlist.json, vérifié au passage.
 
 Usage : python3 forge_tool.py <sous-commande> --project <dossier> [--plugin-root <dossier>]
   python3 forge_tool.py adopt --project <dossier> --id <catalogue>/<pièce> --name <nom>
    [--kind skill|agent|rule|methode] --security "<verdict de l'agent security>" --reviewer APPROUVÉ
-  python3 forge_tool.py team --project <dossier> --profile <profil> --size petit|moyen|grand
+  python3 forge_tool.py team --project <dossier> --profile <profil>
   python3 forge_tool.py team --project <dossier> --profile liste
   python3 forge_tool.py kit --project <dossier> --profile <profil> [--languages python,typescript]
 Codes de sortie : 0 = conforme / fait, 1 = problèmes trouvés (check) ou inscription refusée (adopt),
@@ -80,9 +80,8 @@ FIXED_FILES = (("CLAUDE.md", "claude-md"), (".claude/settings.json", "settings")
 
 # Profils d'équipe (v0.6, VISION.md, section 7) : skills/generate/teams/<profil>.json.
 TEAMS_DIR = ("skills", "generate", "teams")
-TEAM_SIZES = ("petit", "moyen", "grand")
 ROLE_TOOLS = frozenset({"Read", "Grep", "Glob", "Write", "Edit", "Bash:commandes"})
-ROLE_KEYS = frozenset({"nom", "modele", "mission", "outils", "tailles", "skills", "mcp", "verifie",
+ROLE_KEYS = frozenset({"nom", "modele", "mission", "outils", "skills", "mcp", "verifie",
         "contenu_hostile"})
 # Noms pris par le chef de projet et par les agents du plugin.
 RESERVED_ROLES = frozenset({"chef", "chef-de-projet", "analyst", "explorer", "generator", "reviewer",
@@ -797,10 +796,6 @@ def team_problems(data: object, ident: str) -> List[str]:
                 label, ", ".join(sorted(ROLE_TOOLS))))
             tools = []
         acts = set(tools) & {"Write", "Edit", "Bash:commandes"}
-        sizes = role["tailles"]
-        if not isinstance(sizes, list) or not sizes or len(set(sizes)) != len(sizes) \
-                or not set(sizes) <= set(TEAM_SIZES):
-            problems.append("{} : tailles hors de {}".format(label, ", ".join(TEAM_SIZES)))
         skills = role["skills"]
         if not isinstance(skills, dict) or set(skills) != {"metier", "outils"}:
             problems.append("{} : skills mal formés (clés metier et outils)".format(label))
@@ -826,12 +821,13 @@ def team_problems(data: object, ident: str) -> List[str]:
             problems.append("{} : lit un contenu hostile : opus, sans écriture ni commande".format(label))
         if role["verifie"] is True and acts & {"Write", "Edit"}:
             problems.append("{} : un rôle de vérification ne modifie rien".format(label))
-    for size in TEAM_SIZES:
-        team = [r for r in roles if isinstance(r, dict) and isinstance(r.get("tailles"), list) and size in r["tailles"]]
-        if not any(r.get("verifie") is True for r in team):
-            problems.append("{} : aucun rôle de vérification pour un projet {}".format(where, size))
-        if not any(isinstance(r.get("outils"), list) and {"Write", "Edit"} & set(r["outils"]) for r in team):
-            problems.append("{} : aucun rôle qui produit pour un projet {}".format(where, size))
+    # L'équipe est toujours complète : le chef ne produit pas, il faut au moins un rôle qui produit
+    # et un rôle qui vérifie.
+    team = [r for r in roles if isinstance(r, dict)]
+    if not any(r.get("verifie") is True for r in team):
+        problems.append("{} : aucun rôle de vérification".format(where))
+    if not any(isinstance(r.get("outils"), list) and {"Write", "Edit"} & set(r["outils"]) for r in team):
+        problems.append("{} : aucun rôle qui produit".format(where))
     return problems
 
 
@@ -856,17 +852,17 @@ def load_team(plugin_root: str, ident: str) -> dict:
     return data
 
 
-def team_for_size(data: dict, size: str) -> dict:
-    """Rôles retenus pour une taille, avec leurs skills préchargés et les skills à préparer."""
-    if size not in TEAM_SIZES:
-        raise ForgeError("taille inconnue : {} (attendu {})".format(size, ", ".join(TEAM_SIZES)))
+def full_team(data: dict) -> dict:
+    """Tous les rôles du profil, avec leurs skills préchargés et les skills à préparer.
+
+    L'équipe est complète dès le départ, quelle que soit la taille du projet : le chef de projet
+    ne déploie que les rôles utiles à chaque mission.
+    """
     roles, skills = [], {}  # type: List[dict], Dict[str, dict]
     def need(name: str, layer: str, purpose: str, role: str) -> None:
         entry = skills.setdefault(name, {"nom": name, "couche": layer, "besoin": purpose, "roles": []})
         entry["roles"].append(role)
     for role in data["roles"]:
-        if size not in role["tailles"]:
-            continue
         preload = [CONVENTIONS_SKILL]
         need(CONVENTIONS_SKILL, "conventions", "commandes, style et structure du projet (toujours généré)",
             role["nom"])
@@ -881,7 +877,7 @@ def team_for_size(data: dict, size: str) -> dict:
         roles.append({"nom": role["nom"], "modele": role["modele"], "mission": role["mission"],
             "outils": role["outils"], "skills": preload, "mcp": role["mcp"], "verifie": role["verifie"],
             "contenu_hostile": role["contenu_hostile"]})
-    return {"profil": data["id"], "titre": data["titre"], "taille": size, "fini": data["fini"],
+    return {"profil": data["id"], "titre": data["titre"], "fini": data["fini"],
         "roles": roles, "skills": list(skills.values())}
 
 
@@ -1060,7 +1056,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--security", help="adopt : verdict de l'agent security")
     parser.add_argument("--reviewer", help="adopt : verdict du reviewer")
     parser.add_argument("--profile", help="team : profil d'équipe, ou « liste » ; kit : profil d'équipe")
-    parser.add_argument("--size", help="team : petit, moyen ou grand")
     parser.add_argument("--languages", help="kit : langages du projet, séparés par des virgules (défaut : tous)")
     args = parser.parse_args(argv)
     try:
@@ -1082,7 +1077,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     data = load_team(plugin_root, ident)
                     print("{} : {} (types : {})".format(ident, data["titre"], ", ".join(data["types"])))
                 return 0
-            print(json.dumps(team_for_size(load_team(plugin_root, args.profile), args.size or ""),
+            print(json.dumps(full_team(load_team(plugin_root, args.profile)),
                 ensure_ascii=False, indent=2))
             return 0
         if args.command == "kit":

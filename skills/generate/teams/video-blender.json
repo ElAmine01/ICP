@@ -17,11 +17,6 @@
         "Write",
         "Edit"
       ],
-      "tailles": [
-        "petit",
-        "moyen",
-        "grand"
-      ],
       "skills": {
         "metier": "écriture de script vidéo et découpage",
         "outils": null
@@ -41,11 +36,6 @@
         "Write",
         "Edit",
         "Bash:commandes"
-      ],
-      "tailles": [
-        "petit",
-        "moyen",
-        "grand"
       ],
       "skills": {
         "metier": "modélisation et éclairage 3D",
@@ -73,10 +63,6 @@
         "Edit",
         "Bash:commandes"
       ],
-      "tailles": [
-        "moyen",
-        "grand"
-      ],
       "skills": {
         "metier": "animation 3D",
         "outils": {
@@ -103,10 +89,6 @@
         "Edit",
         "Bash:commandes"
       ],
-      "tailles": [
-        "moyen",
-        "grand"
-      ],
       "skills": {
         "metier": "montage vidéo",
         "outils": null
@@ -123,11 +105,6 @@
         "Read",
         "Grep",
         "Glob"
-      ],
-      "tailles": [
-        "petit",
-        "moyen",
-        "grand"
       ],
       "skills": {
         "metier": "relecture vidéo (rythme, cohérence)",

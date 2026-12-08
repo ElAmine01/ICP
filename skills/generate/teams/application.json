@@ -24,10 +24,6 @@
         "Grep",
         "Glob"
       ],
-      "tailles": [
-        "moyen",
-        "grand"
-      ],
       "skills": {
         "metier": "conception d'architecture et découpage en tâches",
         "outils": null
@@ -44,9 +40,6 @@
         "Read",
         "Grep",
         "Glob"
-      ],
-      "tailles": [
-        "grand"
       ],
       "skills": {
         "metier": null,
@@ -67,11 +60,6 @@
         "Write",
         "Edit",
         "Bash:commandes"
-      ],
-      "tailles": [
-        "petit",
-        "moyen",
-        "grand"
       ],
       "skills": {
         "metier": "façon de coder : petits changements, tests d'abord",
@@ -96,10 +84,6 @@
         "Edit",
         "Bash:commandes"
       ],
-      "tailles": [
-        "moyen",
-        "grand"
-      ],
       "skills": {
         "metier": "stratégie de test et cas limites",
         "outils": {
@@ -120,11 +104,6 @@
         "Grep",
         "Glob"
       ],
-      "tailles": [
-        "petit",
-        "moyen",
-        "grand"
-      ],
       "skills": {
         "metier": "revue de code",
         "outils": null
@@ -141,10 +120,6 @@
         "Read",
         "Grep",
         "Glob"
-      ],
-      "tailles": [
-        "moyen",
-        "grand"
       ],
       "skills": {
         "metier": "revue de sécurité applicative",
