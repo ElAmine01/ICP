@@ -6,7 +6,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
-Prochaine version : **v0.6.0** (voir la feuille de route).
+## [0.6.0] — 2026-12-08
+
+**L'équipe du projet** : project-forge cherche ce qui existe déjà pour le domaine du projet (agent `researcher`, dossier de domaine), installe une équipe de sous-agents adaptée (application, Roblox, vidéo avec Blender, rétro-ingénierie), avec les skills préchargés de chaque rôle, et un chef de projet lancé par `/mission`. Pour un projet logiciel, il propose ECC et un kit de base vérifié ; agents, règles et méthodes externes suivent le même circuit que les skills.
 
 ### Ajouté
 
@@ -31,6 +33,12 @@ Prochaine version : **v0.6.0** (voir la feuille de route).
 - `VISION.md` : project-forge devient **général** (application, jeu Roblox, rétro-ingénierie, vidéo avec Blender…). Nouvelle **recherche de domaine** (section 5) : agent `researcher` qui découvre les dépôts existants (serveurs MCP, skills, agents, méthodes) et produit un dossier de domaine ; l'utilisateur choisit ce qui devient un catalogue. L'équipe de développement devient **l'équipe du projet** (section 7) : profils de départ par domaine, critère de « fini » par domaine, zone de contenu hostile (échantillons jamais exécutés). Pièces de **texte** (réécrites) et **programmes** (serveurs MCP : installés tels quels, version figée, auteur vérifié, accord à tous les niveaux d'autonomie). Feuille de route : v0.6 (équipe du projet), v0.7 (serveurs MCP).
 - `VISION.md`, recherche de domaine : l'entretien demande d'abord les dépôts de référence que l'utilisateur connaît, puis `researcher` cherche le **dépôt de référence** du domaine (recherche approfondie, signaux récents, pas la mémoire du modèle) avant les briques ; chaque candidat est confronté à sa source officielle et ses pièces sont triées (programme, texte, pièce interne). La popularité sert à découvrir, jamais à faire confiance. Leçon tirée d'un manque constaté : REA pour la rétro-ingénierie. Méthode choisie après comparaison de plusieurs recherches (rétro-ingénierie et Roblox) : recherche web large (« github repo *domaine* claude », en plusieurs variantes de mots), puis croisement par l'API de GitHub (étoiles, activité, licence, auteur) et par les sujets de l'écosystème des agents (`agent-skills`, `claude-code`, `mcp`), puis tri des homonymes ; l'éditeur officiel d'un outil passe avant les étoiles ; les réseaux sociaux ne sont pas une source directe.
 - `VISION.md`, équipe du projet : préchargement des skills (`skills:`) et serveurs MCP par rôle (`mcpServers` défini dans l'agent, propre au sous-agent) vérifiés dans la documentation officielle ; conséquences pour la conception (skill absent ignoré sans erreur, donc contrôlé par `forge_tool.py check`).
+
+### Sécurité
+
+- **Pas encore vérifié en session réelle** : `init` qui lance `researcher`, une mission lancée par `/mission`, un entretien qui propose ECC, et l'adoption d'une pièce (skill, agent, règle, méthode) avec SkillSpector installé. Signalez tout écart.
+- Le kit de base a été vérifié à la publication par le filet de project-forge seulement ; SkillSpector, `security`, `reviewer` et votre accord restent obligatoires dans chaque projet.
+- Nouvelles limites documentées dans `SECURITY.md` : recherche de domaine (28), chef de projet qui suit une consigne (29), catalogue proposé (30), agents, règles et méthodes analysés par un circuit pensé pour les skills (31).
 
 ## [0.5.0] — 2026-12-07
 
@@ -203,7 +211,8 @@ Prochaine version : **v0.6.0** (voir la feuille de route).
 - **0.6.0** — équipe du projet : recherche de domaine (agent `researcher`, dossier de domaine), profils d'équipe par domaine (logiciel, jeu, vidéo, rétro-ingénierie…), rôles spécialisés et leurs skills préchargés, skill `chef-de-projet` et commande `/mission`, critère de « fini » par domaine, niveaux d'autonomie, catalogue ECC proposé par défaut pour le logiciel et kit de base (voir `VISION.md`, sections 5 et 7).
 - **0.7.0** — serveurs MCP (`kind: mcp-server` : version figée, auteur vérifié, analyse, accord), attribution par rôle, zone de contenu hostile du domaine et hooks associés.
 
-[Non publié]: https://github.com/ElAmine01/ICP/compare/v0.5.0...HEAD
+[Non publié]: https://github.com/ElAmine01/ICP/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.6.0
 [0.5.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.5.0
 [0.4.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.3.0
