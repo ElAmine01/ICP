@@ -247,7 +247,7 @@ Ces profils sont des données vérifiées, dans `skills/generate/teams/<profil>.
 
 La taille de l'équipe suit celle du projet (`[equipe.taille]`) : *petit*, le moins de rôles possible, mais toujours au moins un rôle qui produit et un rôle qui vérifie, puisque le chef ne produit pas ; *moyen*, l'équipe complète ; *grand*, avec en plus un explorateur pour les gros dépôts. Un exécutant spécialisé par zone dans un monorepo reste à concevoir.
 
-Que le chef ne produit pas lui-même est d'abord une consigne (skill `chef-de-projet`) : le Claude principal ne peut pas se voir retirer ses outils comme un sous-agent. Pour en faire une garantie, un hook pourra bloquer `Write` et `Edit` dans la session principale pendant une mission.
+Que le chef ne produit pas lui-même est d'abord une consigne (skill `mission`, le chef de projet, généré dans `.claude/skills/mission/` et appelé par `/mission`) : le Claude principal ne peut pas se voir retirer ses outils comme un sous-agent. Pour en faire une garantie, un hook pourra bloquer `Write` et `Edit` dans la session principale pendant une mission.
 
 **Serveurs MCP par rôle.** Seul le rôle qui en a besoin reçoit un serveur MCP : l'artiste 3D a Blender, le scénariste non. D'après la documentation officielle ([sous-agents](https://code.claude.com/docs/en/sub-agents)), les agents livrés par un plugin ignorent le champ `mcpServers`, mais les agents de projet (`.claude/agents/`), ceux que génère project-forge, le prennent en charge :
 
@@ -268,7 +268,7 @@ Chaque agent **précharge** ses skills (champ `skills:` de son en-tête), en tro
 | Outils et langage | python, Luau, API Python de Blender, scripts Ghidra | cherchée |
 | Conventions du projet | commandes, style, structure du dépôt, format de documentation | toujours générée |
 
-Un skill d'outil ou de langage est partagé par plusieurs rôles (une seule copie, une seule entrée dans `forge.lock.json`). Un seul skill par couche et par rôle, pour éviter les consignes contradictoires. Les skills restent courts : l'essentiel dans `SKILL.md`, le détail dans `references/`, car un skill préchargé coûte du contexte à chaque lancement. Le chef charge son propre skill, `chef-de-projet`, par la commande `/mission`.
+Un skill d'outil ou de langage est partagé par plusieurs rôles (une seule copie, une seule entrée dans `forge.lock.json`). Un seul skill par couche et par rôle, pour éviter les consignes contradictoires. Les skills restent courts : l'essentiel dans `SKILL.md`, le détail dans `references/`, car un skill préchargé coûte du contexte à chaque lancement. Le chef charge son propre skill, `mission`, par la commande `/mission` : il est généré dans le projet (modèle `mission.md`), pour que l'équipe fonctionne aussi chez une personne qui clone le dépôt sans le plugin. Il porte la table de l'équipe, les formats de brief et de rapport, le déroulé, le critère de « fini » et le niveau d'autonomie ; `forge_tool.py check` vérifie qu'il ne se lance que par `/mission` (`disable-model-invocation: true`) et que chaque rôle de sa table a son agent.
 
 Ce que dit la documentation officielle du préchargement ([sous-agents](https://code.claude.com/docs/en/sub-agents)), et ce que project-forge en tire :
 
@@ -335,6 +335,8 @@ Réglé dans `.claude/profile.md`. Par défaut : **Équipe**.
 
 Deux autres niveaux : **Prudent** (chaque modification est soumise à l'utilisateur) et **Autonome** (s'y ajoute l'adoption sans accord d'une pièce externe **de texte** qui passe tous les contrôles et ne demande ni `Bash`, ni hooks, ni réseau ; jamais un serveur MCP). L'irréversible reste bloqué à tous les niveaux.
 
+En v0.6, l'entretien propose **Équipe** (défaut) et **Prudent** (`[equipe.autonomie]`). Prudent met `Edit`, `Write` et les commits en `ask`, et `forge_tool.py check` refuse toute règle `allow` ou tout `defaultMode` (`acceptEdits`, `bypassPermissions`) qui le contredirait. **Autonome** n'est pas encore proposé : l'adoption sans accord demande un circuit d'adoption entièrement automatique, à concevoir et à tester à part. De même, le contrôle du critère de « fini » par un hook (quand il se mesure par une commande) reste à faire : en v0.6, c'est le rôle de vérification ou la commande lancée par l'équipe qui le vérifie.
+
 ### Le suivi
 
 Pas de tableau de bord à développer : l'interface de Claude Code (application ou CLI) suffit pour suivre les sous-agents en cours.
@@ -356,7 +358,7 @@ Pas de tableau de bord à développer : l'interface de Claude Code (application 
 | v0.3 | Agent `generator`, génération de skills, de règles et d'agents sur mesure (avec le modèle adapté à chaque tâche). |
 | v0.4 | Skill `research`, agents `scout` et `security`, liste blanche, scanner déterministe (ou intégration d'un scanner existant), quarantaine et adaptation. |
 | v0.5 | `lessons.md`, journal des actions sensibles, commande `audit`. |
-| v0.6 | Équipe du projet : recherche de domaine (agent `researcher`, dossier de domaine), profils d'équipe par domaine, rôles spécialisés et leurs skills préchargés, skill `chef-de-projet` et commande `/mission`, critère de « fini » par domaine, niveaux d'autonomie, catalogue ECC proposé par défaut pour le logiciel et kit de base, pièces de texte de tout type dans la liste blanche (`kind`). |
+| v0.6 | Équipe du projet : recherche de domaine (agent `researcher`, dossier de domaine), profils d'équipe par domaine, rôles spécialisés et leurs skills préchargés, skill `mission` (chef de projet, commande `/mission`), critère de « fini » par domaine, niveaux d'autonomie, catalogue ECC proposé par défaut pour le logiciel et kit de base, pièces de texte de tout type dans la liste blanche (`kind`). |
 | v0.7 | Serveurs MCP : pièce de type `mcp-server` (version figée, auteur vérifié, analyse, accord), attribution par rôle, zone de contenu hostile du domaine et hooks associés. |
 
 Voir aussi : [README.md](README.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md)

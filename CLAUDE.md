@@ -15,7 +15,7 @@ project-forge est un plugin Claude Code open source (MIT) qui analyse un dépôt
 .claude-plugin/plugin.json   # manifeste — SEUL fichier dans .claude-plugin/
 skills/init/SKILL.md         # v0.2 — orchestre analyse → entretien → plan → validation → génération
 skills/interview/     # v0.2 — SKILL.md + questions.md
-skills/generate/      # v0.2/v0.3 — SKILL.md + templates/ (profile.md, lessons.md, forge.lock.json, role-skill.md v0.6) + teams/ (profils d'équipe, v0.6)
+skills/generate/      # v0.2/v0.3 — SKILL.md + templates/ (profile.md, lessons.md, forge.lock.json, role-skill.md et mission.md v0.6) + teams/ (profils d'équipe, v0.6)
 skills/research/SKILL.md     # v0.4 — recherche, vérification et adaptation de skills externes
 skills/audit/SKILL.md        # v0.5 — relit une configuration existante, trie les leçons
 agents/analyst.md     # v0.2 — sonnet — synthèse de l'analyse ; seul agent avec l'outil Agent
@@ -94,7 +94,7 @@ Les dossiers de composants (`skills/`, `agents/`, `hooks/`) sont à la **racine*
 - **v0.3** — agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche). ✅ publiée (0.3.0)
 - **v0.4** — skill `research`, agents `scout` et `security`, liste blanche et catalogues choisis par l'utilisateur, scanner, quarantaine et adaptation (voir `VISION.md`, section 4). ✅ publiée (0.4.0)
 - **v0.5** — `lessons.md`, journal des actions sensibles, commande `audit`. ✅ publiée (0.5.0)
-- **v0.6** — équipe du projet : recherche de domaine (agent `researcher`, dossier de domaine), profils d'équipe par domaine (logiciel, jeu, vidéo, rétro-ingénierie…), rôles spécialisés et leurs skills préchargés, skill `chef-de-projet` et commande `/mission`, critère de « fini » par domaine, niveaux d'autonomie, catalogue ECC proposé par défaut pour le logiciel et kit de base (voir `VISION.md`, sections 5 et 7). ← prochaine
+- **v0.6** — équipe du projet : recherche de domaine (agent `researcher`, dossier de domaine), profils d'équipe par domaine (logiciel, jeu, vidéo, rétro-ingénierie…), rôles spécialisés et leurs skills préchargés, skill `mission` (chef de projet, commande `/mission`), critère de « fini » par domaine, niveaux d'autonomie, catalogue ECC proposé par défaut pour le logiciel et kit de base (voir `VISION.md`, sections 5 et 7). ← prochaine
 - **v0.7** — serveurs MCP (`kind: mcp-server` : version figée, auteur vérifié, analyse, accord), attribution par rôle, zone de contenu hostile du domaine et hooks associés.
 
 ## Environnement du mainteneur
