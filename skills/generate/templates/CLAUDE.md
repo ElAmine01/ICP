@@ -42,6 +42,12 @@
 
 Pour confier une mission à l'équipe (composée sur mesure pour ce projet), taper `/mission` : le Claude principal devient le chef de projet, déploie les rôles de `.claude/agents/` et ne produit pas lui-même. Critère de « fini » : {{equipe.fini}}.
 
+## Premières missions
+
+Axes d'amélioration retenus lors de l'initialisation (conseil de project-forge), à confier à l'équipe par `/mission` :
+
+{{missions_proposees}}
+
 ## Zones sensibles
 
 - Ne jamais lire ni modifier : `.env*`, clés, certificats et fichiers d'identifiants{{sensible.fichiers_liste}}.

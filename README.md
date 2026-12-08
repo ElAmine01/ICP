@@ -49,10 +49,11 @@ Ils sont couverts par des tests automatiques (cas bloqués, autorisés, contourn
 
 1. **Analyse** en lecture seule par l'agent `analyst` (sonnet), qui délègue l'inventaire des gros dépôts à des `explorer` (haiku).
 2. **Entretien** : seulement les questions auxquelles l'analyse n'a pas répondu.
-3. **Plan** justifié, ligne par ligne, avec la source de chaque élément.
-4. **Validation** explicite : rien n'est écrit avant.
-5. **Génération** de `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md` et `.claude/lessons.md` (créé par `scripts/forge_lessons.py`, seule porte d'écriture de la mémoire, v0.5). En v0.3, l'agent `generator` (sonnet) écrit aussi les règles, skills et agents sur mesure du plan ; `scripts/forge_tool.py` copie au besoin les hooks dans le projet, inventorie tout dans `forge.lock.json` avec les empreintes SHA-256, puis contrôle la configuration.
-6. **Relecture** par l'agent `reviewer`.
+3. **Plan** justifié, ligne par ligne, avec la source de chaque élément. L'équipe (v0.6) part des livrables du projet : pour chacun, l'outil, le rôle qui le produit et celui qui le vérifie.
+4. **Conseil** (v0.6) : l'agent `advisor` (opus, lecture seule) examine le projet, nouveau ou existant, et le plan, puis propose des axes d'amélioration justifiés (livrable ou rôle manquant, outil plus adapté, tests, CI…). Vous choisissez : un axe retenu modifie le plan, ou devient une première mission de l'équipe, écrite dans `CLAUDE.md`.
+5. **Validation** explicite : rien n'est écrit avant.
+6. **Génération** de `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md` et `.claude/lessons.md` (créé par `scripts/forge_lessons.py`, seule porte d'écriture de la mémoire, v0.5). En v0.3, l'agent `generator` (sonnet) écrit aussi les règles, skills et agents sur mesure du plan ; `scripts/forge_tool.py` copie au besoin les hooks dans le projet, inventorie tout dans `forge.lock.json` avec les empreintes SHA-256, puis contrôle la configuration.
+7. **Relecture** par l'agent `reviewer`.
 
 ### Skills externes (v0.4) — skill `research`
 
@@ -144,7 +145,8 @@ project-forge/
 │   ├── security.md          # détection d'injections dans les skills externes
 │   ├── scout.md      # lecture de sources externes, sans Bash ni écriture
 │   ├── researcher.md # sonnet — recherche de domaine, sans Bash ni écriture (v0.6)
-│   └── reviewer.md          # relecture de ce qui a été généré
+│   ├── reviewer.md          # relecture de ce qui a été généré
+│   └── advisor.md           # opus — conseil sur le projet et le plan (v0.6)
 ├── hooks/
 │   ├── hooks.json
 │   ├── block-destructive.sh

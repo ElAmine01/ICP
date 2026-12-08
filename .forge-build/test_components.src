@@ -20,7 +20,7 @@
 0|import model_router  # noqa: E402
 0|
 0|# Composants actifs en v0.6, et composants encore à l'état de squelette.
-0|ACTIVE = {"agents/analyst.md", "agents/explorer.md", "agents/reviewer.md", "agents/generator.md",
+0|ACTIVE = {"agents/advisor.md", "agents/analyst.md", "agents/explorer.md", "agents/reviewer.md", "agents/generator.md",
 2|"agents/scout.md", "agents/security.md", "agents/researcher.md",
 2|"skills/init/SKILL.md", "skills/interview/SKILL.md", "skills/generate/SKILL.md",
 2|"skills/research/SKILL.md", "skills/audit/SKILL.md"}
@@ -31,7 +31,7 @@
 0|PLACEHOLDER_RE = re.compile(r"\{\{([a-z_.]+)\}\}")
 0|PLUGIN_PATH_RE = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]+)")
 0|# Valeurs calculées par `generate`, en plus des identifiants du profil.
-0|CLAUDE_MD_EXTRAS = {"nom_du_projet", "forge_version", "sensible.fichiers_liste"}
+0|CLAUDE_MD_EXTRAS = {"nom_du_projet", "forge_version", "sensible.fichiers_liste", "missions_proposees"}
 0|
 0|
 0|def read(relative):

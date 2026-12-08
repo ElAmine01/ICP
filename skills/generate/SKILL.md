@@ -67,6 +67,7 @@ Les skills externes ne sont pas récupérés ici : c'est le rôle du skill `rese
 - `{{nom_du_projet}}` : nom du manifeste (`package.json` `name`, `pyproject.toml` `[project] name`…), sinon nom du dossier.
 - **Supprimer** toute ligne dont la valeur est `non renseigné` ou `sans objet`, et toute section devenue vide (par exemple, pas de commande de test → pas de section « Avant de terminer une tâche »).
 - `{{sensible.fichiers_liste}}` : `, ` suivi des chemins de `[sensible.fichiers]`, ou rien.
+- `{{missions_proposees}}` : une ligne par axe de cible `projet` retenu à l'étape 3 bis d'`init`, sous la forme `- <mission en une phrase> (rôle : <nom> ; source : conseil, axe <n>)`. Aucun axe retenu : supprimer toute la section « Premières missions ». Sans équipe, remplacer « à confier à l'équipe par `/mission` » par « à réaliser ».
 - Section « Équipe du projet » : la supprimer si `[equipe.active]` vaut `non` ou `non renseigné`, ou si le plan ne contient aucun rôle.
 - Commandes recopiées exactement, sans en inventer.
 

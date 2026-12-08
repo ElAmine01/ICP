@@ -28,7 +28,7 @@
 0|P = "project-forge:"
 0|
 0|# Répartition attendue : VISION.md, section 6.
-0|EXPECTED_MODELS = {"analyst": "sonnet", "explorer": "haiku", "generator": "sonnet",
+0|EXPECTED_MODELS = {"advisor": "opus", "analyst": "sonnet", "explorer": "haiku", "generator": "sonnet",
 2|"researcher": "sonnet", "reviewer": "sonnet", "scout": "haiku", "security": "opus"}
 0|
 0|

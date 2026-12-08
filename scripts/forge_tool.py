@@ -79,13 +79,14 @@ FIXED_FILES = (("CLAUDE.md", "claude-md"), (".claude/settings.json", "settings")
 
 # Équipe du projet (v0.6, VISION.md, section 7) : composée sur mesure pour chaque projet par le
 # skill init, d'après l'analyse et la recherche de domaine ; aucun profil n'est livré.
-TEAM_KEYS = frozenset({"titre", "fini", "roles"})
+TEAM_KEYS = frozenset({"titre", "fini", "roles", "livrables"})
+DELIVERABLE_KEYS = frozenset({"nom", "outil", "produit_par", "verifie_par"})
 ROLE_TOOLS = frozenset({"Read", "Grep", "Glob", "Write", "Edit", "Bash:commandes"})
 ROLE_KEYS = frozenset({"nom", "modele", "mission", "outils", "skills", "mcp", "verifie",
         "contenu_hostile"})
 # Noms pris par le chef de projet et par les agents du plugin.
-RESERVED_ROLES = frozenset({"chef", "chef-de-projet", "analyst", "explorer", "generator", "reviewer",
-        "scout", "security", "researcher"})
+RESERVED_ROLES = frozenset({"chef", "chef-de-projet", "advisor", "analyst", "explorer", "generator",
+        "reviewer", "scout", "security", "researcher"})
 SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
 CONVENTIONS_SKILL = "conventions-projet"
 MISSION_SKILL = ".claude/skills/mission/SKILL.md"
@@ -824,6 +825,60 @@ def team_problems(data: object, where: str = "équipe") -> List[str]:
         problems.append("{} : aucun rôle de vérification".format(where))
     if not any(isinstance(r.get("outils"), list) and {"Write", "Edit"} & set(r["outils"]) for r in team):
         problems.append("{} : aucun rôle qui produit".format(where))
+    return problems + deliverable_problems(data.get("livrables"), team, where)
+
+
+def is_producer(role: dict) -> bool:
+    return isinstance(role.get("outils"), list) and bool({"Write", "Edit"} & set(role["outils"]))
+
+
+def deliverable_problems(deliverables: object, roles: List[dict], where: str) -> List[str]:
+    """Grille des livrables : chacun a un outil, un rôle qui le produit et un rôle qui le vérifie.
+
+    Un rôle qui écrit doit produire au moins un livrable, un rôle de vérification en vérifier au
+    moins un : un rôle sans livrable n'a rien à faire dans l'équipe. Les rôles en lecture seule
+    qui ne vérifient pas (inventaire, analyse d'un contenu hostile) sont des rôles d'appui.
+    """
+    if not isinstance(deliverables, list) or not deliverables:
+        return ["{} : aucun livrable (chaque livrable : nom, outil, produit_par, verifie_par)".format(where)]
+    problems = []
+    by_name = {r.get("nom"): r for r in roles if isinstance(r.get("nom"), str)}
+    produced, verified, seen = set(), set(), set()  # type: set, set, set
+    for item in deliverables:
+        if not isinstance(item, dict) or set(item) != DELIVERABLE_KEYS:
+            problems.append("{} : livrable mal formé (clés attendues : {})".format(
+                where, ", ".join(sorted(DELIVERABLE_KEYS))))
+            continue
+        name = item["nom"]
+        if not isinstance(name, str) or not name.strip():
+            problems.append("{} : livrable sans nom".format(where))
+            continue
+        label = "{}, livrable « {} »".format(where, name)
+        if name.strip().casefold() in seen:
+            problems.append("{} : en double".format(label))
+        seen.add(name.strip().casefold())
+        if not isinstance(item["outil"], str) or not item["outil"].strip():
+            problems.append("{} : outil absent (logiciel, langage ou format qui le produit)".format(label))
+        for key, check, wanted in (("produit_par", is_producer, "un rôle qui écrit (Write ou Edit)"),
+                ("verifie_par", lambda r: r.get("verifie") is True, "un rôle de vérification")):
+            names = item[key]
+            if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names) \
+                    or len(set(names)) != len(names):
+                problems.append("{} : {} attendu : liste de rôles de l'équipe".format(label, key))
+                continue
+            for role_name in names:
+                role = by_name.get(role_name)
+                if role is None:
+                    problems.append("{} : {} cite un rôle absent de l'équipe : {}".format(label, key, role_name))
+                elif not check(role):
+                    problems.append("{} : {} n'est pas {}".format(label, role_name, wanted))
+            (produced if key == "produit_par" else verified).update(names)
+    for role in roles:
+        name = role.get("nom")
+        if is_producer(role) and name not in produced:
+            problems.append("{}, rôle {} : écrit mais ne produit aucun livrable".format(where, name))
+        if role.get("verifie") is True and name not in verified:
+            problems.append("{}, rôle {} : ne vérifie aucun livrable".format(where, name))
     return problems
 
 
@@ -874,7 +929,7 @@ def full_team(data: dict) -> dict:
             "outils": role["outils"], "skills": preload, "mcp": role["mcp"], "verifie": role["verifie"],
             "contenu_hostile": role["contenu_hostile"]})
     return {"titre": data["titre"], "fini": data["fini"],
-        "roles": roles, "skills": list(skills.values())}
+        "roles": roles, "livrables": data["livrables"], "skills": list(skills.values())}
 
 
 def kit_piece_problems(piece: object, catalog: str, seen: set) -> List[str]:

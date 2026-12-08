@@ -28,7 +28,7 @@ BLOCK, ALLOW = fc.EXIT_BLOCK, fc.EXIT_ALLOW
 P = "project-forge:"
 
 # Répartition attendue : VISION.md, section 6.
-EXPECTED_MODELS = {"analyst": "sonnet", "explorer": "haiku", "generator": "sonnet",
+EXPECTED_MODELS = {"advisor": "opus", "analyst": "sonnet", "explorer": "haiku", "generator": "sonnet",
         "researcher": "sonnet", "reviewer": "sonnet", "scout": "haiku", "security": "opus"}
 
 

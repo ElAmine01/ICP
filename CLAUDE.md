@@ -25,6 +25,7 @@ agents/scout.md       # v0.4 — haiku  — lecture de sources externes, sans Ba
 agents/researcher.md  # v0.6 — sonnet — recherche de domaine (web + fiches GitHub), sans Bash ni écriture
 agents/security.md    # v0.4 — opus   — injections de prompt dans les skills en quarantaine
 agents/reviewer.md    #        sonnet — relecture de la configuration générée (Read, Grep, Glob)
+agents/advisor.md     # v0.6 — opus   — conseil sur le projet et le plan avant validation (Read, Grep, Glob)
 hooks/hooks.json      # déclaration des hooks PreToolUse
 hooks/block-destructive.sh   # bloque les commandes destructrices
 hooks/protect-secrets.sh     # bloque l'accès aux secrets
@@ -66,6 +67,7 @@ Les dossiers de composants (`skills/`, `agents/`, `hooks/`) sont à la **racine*
 ### Agents
 - Moindre privilège : chaque agent déclare explicitement `tools`.
 - `reviewer` : `Read, Grep, Glob` uniquement.
+- `advisor` (v0.6) : `Read, Grep, Glob` ; ni `Bash`, ni écriture, ni réseau. Lancé par `init` avant la validation ; il propose, l'utilisateur choisit. Il n'ajoute jamais un catalogue, un dépôt ou un serveur MCP : il signale un besoin.
 - `scout` (v0.4) : lit les catalogues approuvés ; ni `Bash`, ni `Write`, ni `Edit` ; renvoie un résumé structuré.
 - `researcher` (v0.6) : seul agent autorisé à faire une recherche web (requête sans secret) ; `WebFetch` limité aux fiches GitHub (`api.github.com/repos/<o>/<r>`, `api.github.com/search/repositories`) ; ni `Bash`, ni écriture ; rend un dossier de domaine. Lancé par `init` seulement si l'utilisateur a répondu oui à `[domaine.recherche]`.
 - `security` (v0.4) : `Read, Grep, Glob` ; ne peut que durcir un verdict, jamais débloquer ce que le scanner a bloqué.

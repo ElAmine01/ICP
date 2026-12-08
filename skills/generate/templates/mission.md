@@ -10,6 +10,8 @@
   - {{equipe_table}} : une ligne par rôle retenu, dans l'ordre de forge_tool.py team :
     | `<nom>` | <modèle> | <mission> | <oui si rôle de vérification, sinon non> |
     Chaque nom doit correspondre à un fichier .claude/agents/<nom>.md (check le vérifie).
+  - {{livrables_table}} : une ligne par livrable de l'équipe (sortie de forge_tool.py team) :
+    | <livrable> | <outil> | `<rôle qui produit>`, … | `<rôle qui vérifie>`, … |
   - {{fini}} : [equipe.fini], recopié ; {{fini_commande}} : la commande qui le mesure
     ([commandes.test], [commandes.lint]…), ou « aucune commande : vérification par le rôle
     de vérification ».
@@ -34,6 +36,14 @@ Tu parles avec l'utilisateur, tu découpes le travail, tu déploies les sous-age
 | Rôle | Modèle | Mission | Vérifie |
 |---|---|---|---|
 {{equipe_table}}
+
+## Livrables
+
+| Livrable | Outil | Produit par | Vérifié par |
+|---|---|---|---|
+{{livrables_table}}
+
+Chaque production passe par un rôle qui produit puis par un rôle qui la vérifie, jamais le même. Les premières missions retenues à l'initialisation sont dans `CLAUDE.md` (section « Premières missions »).
 
 Lance chaque rôle par son nom, **sans préciser de modèle** : celui de son fichier s'applique. Un rôle ne lance personne : il te rend son rapport, et c'est toi qui décides de la suite. Pour une pièce manquante (skill, méthode), propose à l'utilisateur une recherche par `/project-forge:research` ; n'ajoute rien de toi-même.
 
