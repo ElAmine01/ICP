@@ -103,7 +103,7 @@ analyse + entretien
 
 Trois règles encadrent ce déroulé :
 
-1. **La popularité ne prouve rien.** Étoiles et installations se gonflent ; un nom connu peut être imité (il existe par exemple plusieurs dépôts `GhidraMCP` d'auteurs différents), et un dépôt peut être renommé. Elle ne sert qu'à départager deux candidats équivalents ; c'est le **commit figé** et l'**auteur vérifié** qui identifient une pièce, pas son nom.
+1. **La popularité ne prouve rien.** Étoiles et installations se gonflent ; un nom connu peut être imité (il existe par exemple plusieurs dépôts `GhidraMCP` d'auteurs différents), et un dépôt peut être renommé. Elle sert à **découvrir** (trouver le dépôt de référence d'un domaine, section 5) et à départager deux candidats équivalents, jamais à faire confiance : c'est le **commit figé** et l'**auteur vérifié** qui identifient une pièce, pas son nom.
 2. **Chaque couche ne peut que durcir le verdict.** Si le scanner bloque, aucun agent ne peut débloquer. Un agent IA peut être trompé par le texte qu'il analyse ; c'est pourquoi le scanner déterministe passe en premier et l'utilisateur décide en dernier.
 3. **Découvrir n'est pas lire.** La recherche ne récupère que des métadonnées (nom, description, dépôt). Le contenu d'un skill n'est récupéré qu'après l'accord de l'utilisateur, au commit figé.
 
@@ -131,6 +131,18 @@ L'utilisateur choisit dans ce dossier ce qui devient un catalogue ; tout ce qui 
 | **Mixte** (monorepo, plusieurs stacks) | Règles et skills ciblés par dossier plutôt qu'une configuration globale. |
 
 Le type de projet est d'abord déduit de l'analyse, puis confirmé dans l'entretien (`[projet.type]`).
+
+**Comment chercher.** Une recherche qui part des briques techniques (« serveur MCP Ghidra », « skill de décompilation ») ramène des petits dépôts spécialisés et rate l'essentiel : le **dépôt de référence** du domaine, celui que tout le monde utilise et qui couvre souvent à lui seul un rôle entier. Exemple constaté pendant la conception : pour la rétro-ingénierie, une recherche par briques a manqué [REA](https://github.com/morluto/rea) (*Reverse Engineer Anything*, MIT), un serveur MCP et un skill d'investigation suivis par des centaines de milliers de personnes, que l'utilisateur, lui, connaissait. La recherche suit donc cet ordre :
+
+1. **Les références de l'utilisateur.** L'entretien demande d'abord si l'utilisateur connaît déjà un dépôt, un outil ou une méthode de référence pour son domaine. Ses réponses sont les premiers candidats ; elles passent quand même par tout le circuit de la section 4.
+2. **Le dépôt de référence du domaine.** `researcher` cherche ce qui fait référence *aujourd'hui* (dépôts les plus suivis, téléchargements, articles récents), par une recherche approfondie et non par la mémoire du modèle, qui ignore ce qui est apparu après sa date de connaissances. La popularité sert ici à découvrir, jamais à faire confiance (section 4, règle 1).
+3. **Les briques manquantes**, seulement pour les rôles que les deux premières étapes ne couvrent pas.
+
+Pour chaque candidat retenu, le dossier de domaine indique :
+
+- **sa source officielle**, confrontée aux imitations : un dépôt connu a souvent des copies ou des regroupements tiers sous un nom voisin (REA désigne lui-même ses sources légitimes : son dépôt, son site et son paquet npm) ;
+- **la nature de chaque pièce** : *programme* (serveur MCP : installé tel quel, version figée), *texte* (skill, agent ou méthode : adapté), ou *pièce interne* au dépôt (outils de maintenance du projet lui-même : ignorée) ;
+- **le rôle qu'elle équipe** dans l'équipe du projet (section 7).
 
 **Qui cherche.** La recherche de domaine demande une vraie recherche web, que `scout` n'a pas le droit de faire (il ne lit que des catalogues approuvés, hook `fetch-allowlist`). Elle revient donc à un nouvel agent, `researcher` : recherche web et lecture de pages autorisées **pour découvrir seulement**, avec l'accord de l'utilisateur pour l'accès au réseau, ni `Bash` ni écriture, et un résumé structuré pour toute réponse. Ses découvertes ne sont jamais des instructions : ce sont des candidats, que l'utilisateur choisit et que le circuit de la section 4 vérifie.
 
@@ -212,7 +224,14 @@ La taille de l'équipe suit celle du projet : chef et relecteur pour un petit pr
 
 Que le chef ne produit pas lui-même est d'abord une consigne (skill `chef-de-projet`) : le Claude principal ne peut pas se voir retirer ses outils comme un sous-agent. Pour en faire une garantie, un hook pourra bloquer `Write` et `Edit` dans la session principale pendant une mission.
 
-**Serveurs MCP par rôle.** Seul le rôle qui en a besoin reçoit un serveur MCP : l'artiste 3D a Blender, le scénariste non. Les agents livrés par un plugin ignorent le champ `mcpServers` (documentation officielle) ; les agents générés dans `.claude/agents/` du projet ne sont pas des agents de plugin, mais leur prise en charge de `mcpServers` est **à vérifier** avant la conception.
+**Serveurs MCP par rôle.** Seul le rôle qui en a besoin reçoit un serveur MCP : l'artiste 3D a Blender, le scénariste non. D'après la documentation officielle ([sous-agents](https://code.claude.com/docs/en/sub-agents)), les agents livrés par un plugin ignorent le champ `mcpServers`, mais les agents de projet (`.claude/agents/`), ceux que génère project-forge, le prennent en charge :
+
+- un serveur **défini dans l'en-tête de l'agent** (schéma de `.mcp.json`) ne sert qu'à ce sous-agent : il démarre avec lui et s'arrête quand le dernier agent qui l'utilise a fini ; c'est la forme retenue, car elle limite l'exposition du serveur au seul rôle concerné ;
+- un serveur **cité par son nom** partage la connexion de la session principale ; à éviter, sauf pour un serveur que le chef utilise lui-même ;
+- un serveur défini dans un agent de projet ne se charge qu'une fois le dossier du projet approuvé par l'utilisateur ;
+- les outils du serveur s'ouvrent au rôle par `tools` (`mcp__rea__*`) et se retirent aux autres par `disallowedTools`.
+
+Reste à confirmer par un essai en session réelle avant la v0.7.
 
 ### Des skills par rôle
 
@@ -225,6 +244,14 @@ Chaque agent **précharge** ses skills (champ `skills:` de son en-tête), en tro
 | Conventions du projet | commandes, style, structure du dépôt, format de documentation | toujours générée |
 
 Un skill d'outil ou de langage est partagé par plusieurs rôles (une seule copie, une seule entrée dans `forge.lock.json`). Un seul skill par couche et par rôle, pour éviter les consignes contradictoires. Les skills restent courts : l'essentiel dans `SKILL.md`, le détail dans `references/`, car un skill préchargé coûte du contexte à chaque lancement. Le chef charge son propre skill, `chef-de-projet`, par la commande `/mission`.
+
+Ce que dit la documentation officielle du préchargement ([sous-agents](https://code.claude.com/docs/en/sub-agents)), et ce que project-forge en tire :
+
+- le **contenu complet** de chaque skill listé est injecté au démarrage du sous-agent, pas seulement sa description, dans la limite de 32 skills : d'où l'exigence de skills courts ;
+- un skill absent ou désactivé est **ignoré sans erreur** (un simple avertissement dans le journal de débogage) : `forge_tool.py check` devra donc vérifier que chaque skill préchargé existe ;
+- un skill marqué `disable-model-invocation: true` ne peut pas être préchargé : project-forge ne pose jamais ce drapeau sur un skill de rôle ;
+- le sous-agent peut encore appeler d'autres skills par l'outil `Skill`, sauf si on le lui retire ; un rôle en lecture seule n'a pas cet outil ;
+- aucune commande n'affiche les skills réellement chargés : la vérification passe par le transcript du sous-agent.
 
 ### La boucle de travail
 
