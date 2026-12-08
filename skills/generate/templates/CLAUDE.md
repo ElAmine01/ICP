@@ -40,7 +40,7 @@
 
 ## Équipe du projet
 
-Pour confier une mission à l'équipe ({{equipe.profil}}), taper `/mission` : le Claude principal devient le chef de projet, déploie les rôles de `.claude/agents/` et ne produit pas lui-même. Critère de « fini » : {{equipe.fini}}.
+Pour confier une mission à l'équipe (composée sur mesure pour ce projet), taper `/mission` : le Claude principal devient le chef de projet, déploie les rôles de `.claude/agents/` et ne produit pas lui-même. Critère de « fini » : {{equipe.fini}}.
 
 ## Zones sensibles
 

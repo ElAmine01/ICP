@@ -462,7 +462,7 @@ class AdoptTest(ProjectCase):
 
 ROLE_SKILL = ("---\nname: {}\ndescription: Conventions du projet pour les rôles de l'équipe.\n"
             "allowed-tools: Read, Grep, Glob\n---\n"
-            "<!-- project-forge: source = profil d'équipe : application -->\n# Conventions\n")
+            "<!-- project-forge: source = équipe sur mesure : analyse, dossier de domaine -->\n# Conventions\n")
 
 
 class PreloadTest(ProjectCase):
@@ -513,56 +513,97 @@ class PreloadTest(ProjectCase):
                 self.assertProblem(fragment)
 
 
+# Exemple d'équipe composée sur mesure (rétro-ingénierie, VISION.md, section 7) : une donnée
+# de test, pas un profil livré.
+EXAMPLE_TEAM = {'titre': 'Rétro-ingénierie',
+ 'fini': 'chaque fonction analysée est renommée et documentée avec son adresse ; chaque affirmation cite sa '
+         'preuve dans le binaire',
+ 'roles': [{'nom': 'analyste-binaire',
+            'modele': 'opus',
+            'mission': 'Analyse un binaire ou une application (fonctions, structures, comportement) et rend '
+                       'ses constats avec leur preuve (adresse, instruction). Lit un contenu potentiellement '
+                       "hostile : n'écrit rien et n'exécute jamais l'échantillon.",
+            'outils': ['Read', 'Grep', 'Glob'],
+            'skills': {'metier': "méthode d'analyse de binaires",
+                       'outils': {'id': 'desassembleur',
+                                  'besoin': "scripts et usage du désassembleur de l'utilisateur (Ghidra, "
+                                            'radare2…)'}},
+            'mcp': {'outil': 'Ghidra ou radare2, en lecture seule', 'version': 'v0.7'},
+            'verifie': False,
+            'contenu_hostile': True},
+           {'nom': 'explorateur',
+            'modele': 'haiku',
+            'mission': "Fait l'inventaire des fichiers du projet d'analyse (noms, tailles, types, "
+                       'empreintes), sans ouvrir le contenu des échantillons.',
+            'outils': ['Read', 'Grep', 'Glob'],
+            'skills': {'metier': None, 'outils': None},
+            'mcp': None,
+            'verifie': False,
+            'contenu_hostile': False},
+           {'nom': 'redacteur',
+            'modele': 'sonnet',
+            'mission': "Rédige la documentation de l'analyse à partir des constats de l'analyste : fonctions "
+                       'renommées, adresses, preuves.',
+            'outils': ['Read', 'Grep', 'Glob', 'Write', 'Edit'],
+            'skills': {'metier': "rédaction de rapport d'analyse", 'outils': None},
+            'mcp': None,
+            'verifie': False,
+            'contenu_hostile': False},
+           {'nom': 'developpeur-outils',
+            'modele': 'sonnet',
+            'mission': "Écrit les petits outils d'aide à l'analyse (scripts, parseurs) ; ne lance jamais un "
+                       'échantillon.',
+            'outils': ['Read', 'Grep', 'Glob', 'Write', 'Edit', 'Bash:commandes'],
+            'skills': {'metier': "façon de coder des outils d'analyse",
+                       'outils': {'id': 'desassembleur',
+                                  'besoin': "scripts et usage du désassembleur de l'utilisateur (Ghidra, "
+                                            'radare2…)'}},
+            'mcp': None,
+            'verifie': False,
+            'contenu_hostile': False},
+           {'nom': 'verificateur',
+            'modele': 'sonnet',
+            'mission': 'Vérifie que chaque affirmation du rapport cite sa preuve et que la preuve dit bien '
+                       'cela. Ne modifie rien.',
+            'outils': ['Read', 'Grep', 'Glob'],
+            'skills': {'metier': "vérification de preuves d'analyse", 'outils': None},
+            'mcp': None,
+            'verifie': True,
+            'contenu_hostile': False}]}
+
+
+def example_team():
+    return json.loads(json.dumps(EXAMPLE_TEAM))
+
+
 class TeamTest(unittest.TestCase):
-    """Profils d'équipe livrés (skills/generate/teams/) et leur format (VISION.md, section 7)."""
-    
-    def test_shipped_profiles_are_valid(self):
-        idents = ft.list_teams(ROOT)
-        self.assertEqual(idents, ["application", "retro-ingenierie", "roblox", "video-blender"])
-        for ident in idents:
-            with self.subTest(profil=ident):
-                self.assertEqual(ft.team_problems(ft.read_json(os.path.join(ft.teams_dir(ROOT),
-                    ident + ".json")), ident), [])
-    
-    def test_types_match_interview(self):
-        """Chaque type de projet de l'entretien (sauf « autre ») a un profil de départ."""
-        with open(os.path.join(ROOT, "skills/interview/questions.md"), encoding="utf-8") as handle:
-            line = next(l for l in handle if l.startswith("| [projet.type]"))
-        offered = [t.strip() for t in line.split("|")[4].split("·")]
-        covered = set()
-        for ident in ft.list_teams(ROOT):
-            covered |= set(ft.load_team(ROOT, ident)["types"])
-        self.assertEqual(sorted(t for t in offered if not t.startswith("autre")), sorted(covered))
-    
+    """Équipe composée sur mesure par init et vérifiée par forge_tool.py team (VISION.md, section 7)."""
+
+    def test_no_shipped_profile(self):
+        """Aucun profil d'équipe n'est livré : les exemples de VISION.md ne sont pas des données."""
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "skills", "generate", "teams")))
+        self.assertFalse(hasattr(ft, "load_team"))
+
+    def test_example_team_is_valid(self):
+        self.assertEqual(ft.team_problems(example_team()), [])
+        self.assertEqual(ft.parse_team(json.dumps(example_team()))["titre"], "Rétro-ingénierie")
+
     def test_full_team(self):
-        """L'équipe est complète dès le départ : tous les rôles du profil, quelle que soit la taille."""
-        team = ft.full_team(ft.load_team(ROOT, "retro-ingenierie"))
+        """L'équipe est complète dès le départ : tous les rôles composés, quelle que soit la taille."""
+        team = ft.full_team(example_team())
         names = [r["nom"] for r in team["roles"]]
         self.assertEqual(names, ["analyste-binaire", "explorateur", "redacteur", "developpeur-outils", "verificateur"])
-        self.assertNotIn("taille", team)
+        self.assertNotIn("profil", team)
+        self.assertEqual(sorted(team), ["fini", "roles", "skills", "titre"])
         analyst = team["roles"][0]
         self.assertEqual((analyst["modele"], analyst["outils"]), ("opus", ["Read", "Grep", "Glob"]))
         self.assertEqual(analyst["skills"], ["conventions-projet", "metier-analyste-binaire", "outils-desassembleur"])
         shared = {s["nom"]: s["roles"] for s in team["skills"]}
         self.assertEqual(shared["conventions-projet"], names)
-        application = ft.full_team(ft.load_team(ROOT, "application"))
-        self.assertEqual([r["nom"] for r in application["roles"]],
-            ["architecte", "explorateur", "developpeur", "testeur", "relecteur", "securite"])
-        self.assertEqual({s["nom"]: s["roles"] for s in application["skills"]}["outils-langage"],
-            ["developpeur", "testeur"])
-        for ident in ft.list_teams(ROOT):
-            with self.subTest(profil=ident):
-                data = ft.load_team(ROOT, ident)
-                self.assertEqual(len(ft.full_team(data)["roles"]), len(data["roles"]))
-    
-    def test_unknown_profile(self):
-        for ident in ("inconnu", "../agents/scout", "", None):
-            with self.subTest(profil=ident):
-                with self.assertRaises(ft.ForgeError):
-                    ft.load_team(ROOT, ident)
-    
-    def test_refused_profiles(self):
-        base = ft.load_team(ROOT, "retro-ingenierie")
+        self.assertEqual(shared["outils-desassembleur"], ["analyste-binaire", "developpeur-outils"])
+
+    def test_refused_teams(self):
+        base = example_team()
         def changed(index, **values):
             data = json.loads(json.dumps(base))
             data["roles"][index].update(values)
@@ -573,6 +614,7 @@ class TeamTest(unittest.TestCase):
             return data
         cases = [
             ("modele-inherit", changed(1, modele="inherit")),
+            ("modele-inconnu", changed(1, modele="gpt")),
             ("outil-agent", changed(1, outils=["Read", "Agent"])),
             ("outil-reseau", changed(1, outils=["Read", "WebFetch"])),
             ("bash-libre", changed(1, outils=["Read", "Bash"])),
@@ -591,26 +633,52 @@ class TeamTest(unittest.TestCase):
             ("cle-en-trop", changed(1, permission="bypassPermissions")),
             ("sans-verification", changed(4, verifie=False)),
             ("sans-production", without_producers()),
-            ("id-different", dict(base, id="autre")),
+            ("cle-id-de-profil", dict(base, id="retro-ingenierie")),
+            ("cle-types-de-profil", dict(base, types=["autre"])),
+            ("sans-titre", {k: v for k, v in base.items() if k != "titre"}),
             ("sans-fini", dict(base, fini="")),
             ("sans-roles", dict(base, roles=[])),
+            ("liste", [base]),
         ]
         for label, data in cases:
             with self.subTest(cas=label):
-                self.assertTrue(ft.team_problems(data, "retro-ingenierie"), label)
-    
+                self.assertTrue(ft.team_problems(data), label)
+                with self.assertRaises(ft.ForgeError):
+                    ft.parse_team(json.dumps(data))
+        for text in ("", "{", "null", "équipe"):
+            with self.subTest(texte=text):
+                with self.assertRaises(ft.ForgeError):
+                    ft.parse_team(text)
+
     def test_command_line(self):
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
         script = os.path.join(ROOT, "scripts", "forge_tool.py")
-        done = subprocess.run([sys.executable, script, "team", "--project", ROOT, "--profile", "roblox"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        text = json.dumps(example_team(), ensure_ascii=False).encode("utf-8")
+        done = subprocess.run([sys.executable, script, "team", "--project", ROOT, "--team", "-"],
+            input=text, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self.assertEqual(done.returncode, 0, done.stderr)
         team = json.loads(done.stdout.decode("utf-8"))
-        self.assertEqual(team["profil"], "roblox")
-        self.assertEqual(len(team["roles"]), len(ft.load_team(ROOT, "roblox")["roles"]))
-        bad = subprocess.run([sys.executable, script, "team", "--project", ROOT, "--profile", "inconnu"],
+        self.assertEqual(len(team["roles"]), 5)
+        folder = tempfile.mkdtemp(prefix="forge-team-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "equipe.json")
+        with open(path, "wb") as handle:
+            handle.write(text)
+        done = subprocess.run([sys.executable, script, "team", "--project", ROOT, "--team", path],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
-        self.assertEqual(bad.returncode, 2)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        bad_team = example_team()
+        bad_team["roles"][4]["verifie"] = False
+        for label, args, data in (
+                ("refusee", ["--team", "-"], json.dumps(bad_team).encode("utf-8")),
+                ("illisible", ["--team", "-"], b"{"),
+                ("sans-team", [], b""),
+                ("ancien-profil", ["--profile", "application"], b""),
+                ("fichier-absent", ["--team", os.path.join(folder, "absent.json")], b"")):
+            with self.subTest(cas=label):
+                bad = subprocess.run([sys.executable, script, "team", "--project", ROOT] + args,
+                    input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+                self.assertEqual(bad.returncode, 2, label)
 
 
 class KitTest(unittest.TestCase):
@@ -623,28 +691,42 @@ class KitTest(unittest.TestCase):
         self.assertEqual(ft.registry_problems(self.registry, ROOT), [])
         self.assertEqual((self.registry["catalogs"], self.registry["entries"]), ([], []))
         ecc = self.registry["proposed"][0]
-        self.assertEqual((ecc["id"], ecc["url"], ecc["license"], ecc["profils"], ecc["coche"]),
-            ("ecc", "https://github.com/affaan-m/ECC", "MIT", ["application"], True))
+        self.assertEqual((ecc["id"], ecc["url"], ecc["license"], ecc["coche"]),
+            ("ecc", "https://github.com/affaan-m/ECC", "MIT", True))
+        self.assertNotIn("profils", ecc)
         self.assertEqual(len(ecc["kit"]), 8)
 
-    def test_kit_for_profile(self):
-        kit = ft.kit_for(ft.load_registry(ROOT), "application", ["Python", " typescript "])
+    def test_types_match_interview(self):
+        """Les types d'un catalogue proposé sont des réponses possibles à [projet.type]."""
+        with open(os.path.join(ROOT, "skills/interview/questions.md"), encoding="utf-8") as handle:
+            line = next(l for l in handle if l.startswith("| [projet.type]"))
+        offered = {t.strip() for t in line.split("|")[4].split("·")}
+        for catalog in self.registry["proposed"]:
+            with self.subTest(catalogue=catalog["id"]):
+                self.assertLessEqual(set(catalog["types"]), offered)
+        # ECC couvre les projets logiciels, pas un jeu, une vidéo ni la rétro-ingénierie.
+        ecc = set(self.registry["proposed"][0]["types"])
+        self.assertIn("web back / API", ecc)
+        self.assertFalse({t for t in offered if t.startswith(("jeu", "vidéo", "rétro", "autre"))} & ecc)
+
+    def test_kit_for_type(self):
+        registry = ft.load_registry(ROOT)
+        kit = ft.kit_for(registry, "web back / API", ["Python", " typescript "])
         self.assertEqual(len(kit), 1)
-        skills = {p["id"]: p["skill"] for p in kit[0]["pieces"]}
-        self.assertEqual(skills, {
-            "ecc/coding-standards": "metier-developpeur",
-            "ecc/verification-loop": "metier-relecteur",
-            "ecc/hexagonal-architecture": "metier-architecte",
-            "ecc/python-patterns": "outils-langage",
-            "ecc/typescript-patterns": "outils-langage",
+        pour = {p["id"]: p["pour"] for p in kit[0]["pieces"]}
+        self.assertEqual(pour, {
+            "ecc/coding-standards": {"couche": "metier", "fonction": "developpement"},
+            "ecc/verification-loop": {"couche": "metier", "fonction": "relecture"},
+            "ecc/hexagonal-architecture": {"couche": "metier", "fonction": "architecture"},
+            "ecc/python-patterns": {"couche": "outils", "langage": "python"},
+            "ecc/typescript-patterns": {"couche": "outils", "langage": "typescript"},
         })
-        # Chaque skill servi est bien un skill de l'équipe (noms de forge_tool.py team).
-        team = {s["nom"] for s in ft.full_team(ft.load_team(ROOT, "application"))["skills"]}
-        self.assertLessEqual(set(skills.values()), team)
-        self.assertEqual(len(ft.kit_for(ft.load_registry(ROOT), "application")[0]["pieces"]), 8)
-        self.assertEqual(ft.kit_for(ft.load_registry(ROOT), "application", [])[0]["pieces"][-1]["id"],
-            "ecc/hexagonal-architecture")
-        self.assertEqual(ft.kit_for(ft.load_registry(ROOT), "roblox"), [])
+        self.assertFalse(any("skill" in p for p in kit[0]["pieces"]))
+        self.assertEqual(len(ft.kit_for(registry, " Full-Stack ")[0]["pieces"]), 8)
+        self.assertEqual(ft.kit_for(registry, "CLI", [])[0]["pieces"][-1]["id"], "ecc/hexagonal-architecture")
+        for kind in ("jeu Roblox", "rétro-ingénierie", "inconnu", "", None):
+            with self.subTest(type=kind):
+                self.assertEqual(ft.kit_for(registry, kind), [])
 
     def test_refused_registries(self):
         base = self.registry
@@ -660,6 +742,8 @@ class KitTest(unittest.TestCase):
         approved["catalogs"] = [{"id": "ecc", "type": "github-repo", "url": "https://github.com/affaan-m/ECC.git"}]
         double = json.loads(json.dumps(base))
         double["proposed"][0]["kit"].append(dict(double["proposed"][0]["kit"][0], id="ecc/autre"))
+        old = json.loads(json.dumps(base))
+        old["proposed"][0]["profils"] = ["application"]
         cases = [
             ("deja-approuve", approved),
             ("commit-branche", catalog(commit="main")),
@@ -668,8 +752,12 @@ class KitTest(unittest.TestCase):
             ("url-autre-hote", catalog(url="https://gitlab.com/affaan-m/ECC")),
             ("url-sous-chemin", catalog(url="https://github.com/affaan-m/ECC/tree/main")),
             ("url-identifiants", catalog(url="https://user:pass@github.com/affaan-m/ECC")),
-            ("profil-inconnu", catalog(profils=["inconnu"])),
-            ("sans-profil", catalog(profils=[])),
+            ("ancienne-cle-profils", old),
+            ("sans-types", catalog(types=[])),
+            ("types-texte", catalog(types="web front")),
+            ("type-vide", catalog(types=["web front", " "])),
+            ("type-double", catalog(types=["CLI", "CLI"])),
+            ("type-non-texte", catalog(types=["CLI", 3])),
             ("coche-texte", catalog(coche="oui")),
             ("propose-par-tiers", catalog(proposedBy="affaan-m")),
             ("sans-licence", catalog(license="")),
@@ -684,13 +772,15 @@ class KitTest(unittest.TestCase):
             ("piece-empreinte-courte", piece(0, sha256="adafa003")),
             ("piece-chemin-remonte", piece(0, path="skills/../hooks")),
             ("piece-chemin-absolu", piece(0, path="/etc/passwd")),
-            ("piece-role-inconnu", piece(0, pour={"couche": "metier", "role": "pirate"})),
-            ("piece-role-sans-metier", piece(0, pour={"couche": "metier", "role": "explorateur"})),
-            ("piece-outil-inconnu", piece(3, pour={"couche": "outils", "outil": "moteur", "langage": "python"})),
-            ("piece-langage-invalide", piece(3, pour={"couche": "outils", "outil": "langage", "langage": "Py thon"})),
+            ("piece-ancien-role", piece(0, pour={"couche": "metier", "role": "developpeur"})),
+            ("piece-fonction-invalide", piece(0, pour={"couche": "metier", "fonction": "../x"})),
+            ("piece-fonction-vide", piece(0, pour={"couche": "metier", "fonction": ""})),
+            ("piece-metier-langage", piece(0, pour={"couche": "metier", "langage": "python"})),
+            ("piece-ancien-outil", piece(3, pour={"couche": "outils", "outil": "langage", "langage": "python"})),
+            ("piece-langage-invalide", piece(3, pour={"couche": "outils", "langage": "Py thon"})),
             ("piece-couche-inconnue", piece(0, pour={"couche": "conventions"})),
             ("piece-cle-en-trop", piece(0, script="install.sh")),
-            ("piece-meme-place", piece(1, pour={"couche": "metier", "role": "developpeur"})),
+            ("piece-meme-place", piece(1, pour={"couche": "metier", "fonction": "developpement"})),
             ("piece-id-double", double),
             ("sans-catalogs", dict(base, catalogs=None)),
             ("proposed-objet", dict(base, proposed={})),
@@ -707,20 +797,24 @@ class KitTest(unittest.TestCase):
     def test_command_line(self):
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
         script = os.path.join(ROOT, "scripts", "forge_tool.py")
-        done = subprocess.run([sys.executable, script, "kit", "--project", ROOT, "--profile", "application",
+        done = subprocess.run([sys.executable, script, "kit", "--project", ROOT, "--type", "web back / API",
             "--languages", "go"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self.assertEqual(done.returncode, 0, done.stderr)
         pieces = json.loads(done.stdout.decode("utf-8"))[0]["pieces"]
-        self.assertEqual([p["id"] for p in pieces if p["skill"] == "outils-langage"], ["ecc/golang-patterns"])
-        bad = subprocess.run([sys.executable, script, "kit", "--project", ROOT, "--profile", "inconnu"],
+        self.assertEqual([p["id"] for p in pieces if p["pour"]["couche"] == "outils"], ["ecc/golang-patterns"])
+        done = subprocess.run([sys.executable, script, "kit", "--project", ROOT, "--type", "jeu Roblox"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
-        self.assertEqual(bad.returncode, 2)
+        self.assertEqual((done.returncode, json.loads(done.stdout.decode("utf-8"))), (0, []))
+        for label, args in (("sans-type", []), ("type-vide", ["--type", " "]),
+                ("ancien-profil", ["--profile", "application"])):
+            with self.subTest(cas=label):
+                bad = subprocess.run([sys.executable, script, "kit", "--project", ROOT] + args,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+                self.assertEqual(bad.returncode, 2, label)
 
     def test_broken_registry_refused_by_command(self):
         plugin = tempfile.mkdtemp(prefix="forge-plugin-")
         self.addCleanup(shutil.rmtree, plugin, True)
-        shutil.copytree(os.path.join(ROOT, "skills", "generate", "teams"),
-            os.path.join(plugin, "skills", "generate", "teams"))
         os.makedirs(os.path.join(plugin, "registry"))
         data = json.loads(json.dumps(self.registry))
         data["proposed"][0]["commit"] = "main"
@@ -732,7 +826,7 @@ class KitTest(unittest.TestCase):
 
 MISSION = ("---\nname: mission\ndescription: Chef de projet de l'équipe.\nallowed-tools: Read, Grep, Glob\n"
             "disable-model-invocation: true\n---\n"
-            "<!-- project-forge: source = profil d'équipe : application, petit -->\n# Mission\n\n"
+            "<!-- project-forge: source = équipe sur mesure : analyse, dossier de domaine -->\n# Mission\n\n"
             "## L'équipe\n\n| Rôle | Modèle | Mission | Vérifie |\n|---|---|---|---|\n"
             "| `test-runner` | haiku | Lance les tests. | oui |\n\n## Déroulé\n\n| `pas-un-role` | x |\n")
 PRUDENT = "| [equipe.autonomie] | Niveau d'autonomie | prudent | entretien |\n"

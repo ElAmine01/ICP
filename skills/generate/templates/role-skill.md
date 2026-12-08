@@ -17,7 +17,7 @@
   - conventions-projet : toujours généré, à partir de l'analyse et de profile.md (commandes,
     style, structure, format de documentation), recopiés exactement.
   - metier-<rôle> et outils-<id> : une pièce externe retenue par l'utilisateur et adaptée par le
-    circuit du skill research, sinon généré à partir du besoin décrit par le profil d'équipe.
+    circuit du skill research, sinon généré à partir du besoin décrit par l'équipe du plan.
   - {{source}} : source de la ligne du plan. La ligne de justification est obligatoire.
   - Aucun secret. Ne pas recopier ce commentaire.
 -->

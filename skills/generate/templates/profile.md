@@ -45,7 +45,7 @@
 
 | Id | Question | Réponse | Source |
 |---|---|---|---|
-| [equipe.profil] | Profil d'équipe de départ (application, roblox, video-blender, retro-ingenierie, aucune) | {{equipe.profil}} | {{source}} |
+| [equipe.active] | Équipe de sous-agents composée sur mesure (oui, non) | {{equipe.active}} | {{source}} |
 | [equipe.fini] | Critère de « fini » d'une tâche, et commande qui le mesure | {{equipe.fini}} | {{source}} |
 | [equipe.autonomie] | Niveau d'autonomie de l'équipe (equipe, prudent) | {{equipe.autonomie}} | {{source}} |
 
