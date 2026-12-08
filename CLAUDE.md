@@ -15,7 +15,7 @@ project-forge est un plugin Claude Code open source (MIT) qui analyse un dépôt
 .claude-plugin/plugin.json   # manifeste — SEUL fichier dans .claude-plugin/
 skills/init/SKILL.md         # v0.2 — orchestre analyse → entretien → plan → validation → génération
 skills/interview/     # v0.2 — SKILL.md + questions.md
-skills/generate/      # v0.2/v0.3 — SKILL.md + templates/ (profile.md, lessons.md, forge.lock.json)
+skills/generate/      # v0.2/v0.3 — SKILL.md + templates/ (profile.md, lessons.md, forge.lock.json, role-skill.md v0.6) + teams/ (profils d'équipe, v0.6)
 skills/research/SKILL.md     # v0.4 — recherche, vérification et adaptation de skills externes
 skills/audit/SKILL.md        # v0.5 — relit une configuration existante, trie les leçons
 agents/analyst.md     # v0.2 — sonnet — synthèse de l'analyse ; seul agent avec l'outil Agent
@@ -33,7 +33,7 @@ hooks/model-router.sh # v0.2 — modèle et délégation des agents du plugin (o
 hooks/fetch-allowlist.sh  # v0.4 — WebFetch de scout limité aux catalogues approuvés ; v0.6 — researcher
 hooks/lib/            # logique Python des hooks ; forge_common.py : outils partagés + journal (v0.5)
 registry/allowlist.json      # v0.4 — sources externes autorisées (commit figé + empreinte)
-scripts/forge_tool.py        # v0.3 — install-hooks, lock, check ; adopt (v0.4) (Python standard)
+scripts/forge_tool.py        # v0.3 — install-hooks, lock, check ; adopt (v0.4) ; team (v0.6) (Python standard)
 scripts/forge_quarantine.py  # v0.4 — resolve, fetch au commit figé, scan (SkillSpector + filet), clean
 scripts/forge_lessons.py     # v0.5 — seule porte d'écriture de .claude/lessons.md (init, add, status, reviewed, lint, failures)
 tests/  # tests automatiques des hooks

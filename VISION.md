@@ -243,7 +243,9 @@ Les autres viennent d'un **profil de départ** par domaine, ajusté par la reche
 | **Vidéo avec Blender** | scénariste, artiste 3D (serveur MCP Blender), animateur, monteur, relecteur (rythme, cohérence) |
 | **Rétro-ingénierie** | analyste binaire (opus : il lit un contenu potentiellement hostile ; serveur MCP Ghidra ou radare2 en lecture seule), explorateur, rédacteur de documentation, développeur d'outils, vérificateur |
 
-La taille de l'équipe suit celle du projet : chef et relecteur pour un petit projet, équipe complète pour un projet moyen, un exécutant spécialisé par zone dans un monorepo.
+Ces profils sont des données vérifiées, dans `skills/generate/teams/<profil>.json` : pour chaque rôle, nom, modèle, mission, outils, tailles, skills (métier, outils), serveur MCP prévu, rôle de vérification ou non, lecture de contenu hostile ou non. `forge_tool.py team` donne l'équipe retenue pour une taille et refuse un profil mal formé : modèle `inherit`, outil `Agent` ou réseau, `Bash` non restreint (seul `Bash:commandes` est admis, remplacé par les commandes réelles du projet), rôle de vérification qui écrit, rôle exposé à un contenu hostile qui n'est pas en opus ou qui écrit, nom pris par le chef ou un agent du plugin, taille sans rôle de vérification ou sans rôle qui produit.
+
+La taille de l'équipe suit celle du projet (`[equipe.taille]`) : *petit*, le moins de rôles possible, mais toujours au moins un rôle qui produit et un rôle qui vérifie, puisque le chef ne produit pas ; *moyen*, l'équipe complète ; *grand*, avec en plus un explorateur pour les gros dépôts. Un exécutant spécialisé par zone dans un monorepo reste à concevoir.
 
 Que le chef ne produit pas lui-même est d'abord une consigne (skill `chef-de-projet`) : le Claude principal ne peut pas se voir retirer ses outils comme un sous-agent. Pour en faire une garantie, un hook pourra bloquer `Write` et `Edit` dans la session principale pendant une mission.
 
@@ -271,8 +273,9 @@ Un skill d'outil ou de langage est partagé par plusieurs rôles (une seule copi
 Ce que dit la documentation officielle du préchargement ([sous-agents](https://code.claude.com/docs/en/sub-agents)), et ce que project-forge en tire :
 
 - le **contenu complet** de chaque skill listé est injecté au démarrage du sous-agent, pas seulement sa description, dans la limite de 32 skills : d'où l'exigence de skills courts ;
-- un skill absent ou désactivé est **ignoré sans erreur** (un simple avertissement dans le journal de débogage) : `forge_tool.py check` devra donc vérifier que chaque skill préchargé existe ;
-- un skill marqué `disable-model-invocation: true` ne peut pas être préchargé : project-forge ne pose jamais ce drapeau sur un skill de rôle ;
+- un skill absent ou désactivé est **ignoré sans erreur** (un simple avertissement dans le journal de débogage) : `forge_tool.py check` refuse donc tout skill préchargé absent de `.claude/skills/`, d'un nom invalide ou d'un autre plugin (invérifiable), en double, ou au-delà de 32 ;
+- un skill marqué `disable-model-invocation: true` ne peut pas être préchargé : les skills de rôle ont leur propre modèle (`role-skill.md`), sans ce drapeau, et `check` refuse un skill préchargé qui le porte ;
+- les noms suivent la couche : `conventions-projet` (partagé par tous les rôles, toujours généré), `metier-<rôle>`, `outils-<id>` (partagé par les rôles qui utilisent le même outil) ;
 - le sous-agent peut encore appeler d'autres skills par l'outil `Skill`, sauf si on le lui retire ; un rôle en lecture seule n'a pas cet outil ;
 - aucune commande n'affiche les skills réellement chargés : la vérification passe par le transcript du sous-agent.
 
