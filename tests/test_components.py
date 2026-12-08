@@ -119,7 +119,7 @@ class GeneratedTemplatesTest(unittest.TestCase):
     """Les modèles de règle, skill et agent imposent la justification et les bons en-têtes."""
     
     def test_justification_line(self):
-        for name in ("rule.md", "skill.md", "agent.md"):
+        for name in ("rule.md", "skill.md", "role-skill.md", "agent.md"):
             with self.subTest(modele=name):
                 self.assertIn("<!-- project-forge: source = {{source}} -->",
                         read("skills/generate/templates/" + name))
@@ -133,6 +133,14 @@ class GeneratedTemplatesTest(unittest.TestCase):
         text = read("skills/generate/templates/skill.md")
         self.assertIn("allowed-tools: Read, Grep, Glob\n", text)
         self.assertIn("disable-model-invocation: true", text)
+    
+    def test_role_skill_template_can_be_preloaded(self):
+        """Un skill de rôle préchargé (skills: d'un agent) ne doit jamais porter disable-model-invocation."""
+        text = read("skills/generate/templates/role-skill.md")
+        head = text.split("-->", 1)[1]
+        self.assertIn("allowed-tools: Read, Grep, Glob\n", head)
+        self.assertNotIn("disable-model-invocation", head)
+        self.assertIn("skills:\n{{skills_liste}}\n", read("skills/generate/templates/agent.md"))
     
     def test_generator_cannot_touch_hooks(self):
         """generator n'a pas Bash : hooks et empreintes passent par forge_tool.py."""
