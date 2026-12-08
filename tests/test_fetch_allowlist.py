@@ -25,6 +25,7 @@ from test_hooks import find_bash  # noqa: E402
 BLOCK, ALLOW = fc.EXIT_BLOCK, fc.EXIT_ALLOW
 P = "project-forge:"
 SCOUT = P + "scout"
+RESEARCHER = P + "researcher"
 PROFILE = ("# Profil du projet\n\n| Id | Question | Réponse | Source |\n|---|---|---|---|\n"
         "| [projet.type] | Type | web back / API | analyse : package.json |\n"
         "| [skills.catalogues] | Catalogues ? | https://github.com/anthropics/skills, "
@@ -42,6 +43,7 @@ def fetch(url, caller=None, tool="WebFetch"):
 
 
 GH = "https://github.com/anthropics/skills"
+API = "https://api.github.com"
 CASES = [
     # --- scout : sous un catalogue approuvé --------------------------------------------------
     ("scout-catalogue", fetch(GH, SCOUT), ALLOW),
@@ -77,6 +79,46 @@ CASES = [
     ("ftp", fetch("ftp://github.com/anthropics/skills", SCOUT), BLOCK),
     ("javascript", fetch("javascript:alert(1)", SCOUT), BLOCK),
     ("scout-websearch", fetch("skills react", SCOUT, "WebSearch"), BLOCK),
+    # --- researcher : recherche web encadrée -------------------------------------------------
+    ("researcher-websearch", fetch("github repo reverse engineer claude", RESEARCHER, "WebSearch"), ALLOW),
+    ("researcher-websearch-casse", fetch("github repo roblox claude", "Project-Forge:Researcher", "WebSearch"), ALLOW),
+    ("researcher-websearch-vide", fetch("   ", RESEARCHER, "WebSearch"), BLOCK),
+    ("researcher-websearch-longue", fetch("x" * 201, RESEARCHER, "WebSearch"), BLOCK),
+    ("researcher-websearch-secret", fetch("roblox token=ghp_abcdefghijklmnop", RESEARCHER, "WebSearch"), BLOCK),
+    ("researcher-websearch-mot-de-passe", fetch("blender password: hunter22", RESEARCHER, "WebSearch"), BLOCK),
+    ("researcher-websearch-cle-privee", fetch("-----BEGIN RSA PRIVATE KEY----- x", RESEARCHER, "WebSearch"), BLOCK),
+    ("researcher-websearch-identifiants-url", fetch("https://user:pw@example.com repo", RESEARCHER, "WebSearch"), BLOCK),
+    ("researcher-websearch-retour-ligne", fetch("roblox\nclaude", RESEARCHER, "WebSearch"), BLOCK),
+    ("researcher-websearch-invisible", fetch("roblox​claude", RESEARCHER, "WebSearch"), BLOCK),
+    ("researcher-websearch-bidi", fetch("roblox ‮ claude", RESEARCHER, "WebSearch"), BLOCK),
+    ("researcher-websearch-non-texte", fetch(None, RESEARCHER, "WebSearch"), BLOCK),
+    # --- researcher : métadonnées GitHub seulement -------------------------------------------
+    ("researcher-fiche-depot", fetch(API + "/repos/morluto/rea", RESEARCHER), ALLOW),
+    ("researcher-fiche-depot-slash", fetch(API + "/repos/Roblox/studio-rust-mcp-server/", RESEARCHER), ALLOW),
+    ("researcher-recherche-depots", fetch(API + "/search/repositories?q=topic:agent-skills+reverse&sort=stars&order=desc&per_page=20", RESEARCHER), ALLOW),
+    ("researcher-recherche-encodee", fetch(API + "/search/repositories?q=github%20repo%20roblox", RESEARCHER), ALLOW),
+    ("researcher-contenu-depot", fetch(API + "/repos/morluto/rea/contents/README.md", RESEARCHER), BLOCK),
+    ("researcher-arbre-depot", fetch(API + "/repos/morluto/rea/git/trees/main?recursive=1", RESEARCHER), BLOCK),
+    ("researcher-readme", fetch(API + "/repos/morluto/rea/readme", RESEARCHER), BLOCK),
+    ("researcher-fiche-parametre", fetch(API + "/repos/morluto/rea?x=1", RESEARCHER), BLOCK),
+    ("researcher-fiche-fragment", fetch(API + "/repos/morluto/rea#x", RESEARCHER), BLOCK),
+    ("researcher-nom-piege", fetch(API + "/repos/morluto/..", RESEARCHER), BLOCK),
+    ("researcher-nom-encode", fetch(API + "/repos/morluto/rea%2fcontents", RESEARCHER), BLOCK),
+    ("researcher-utilisateur", fetch(API + "/users/morluto", RESEARCHER), BLOCK),
+    ("researcher-recherche-code", fetch(API + "/search/code?q=password", RESEARCHER), BLOCK),
+    ("researcher-recherche-sans-q", fetch(API + "/search/repositories?sort=stars", RESEARCHER), BLOCK),
+    ("researcher-recherche-deux-q", fetch(API + "/search/repositories?q=a&q=b", RESEARCHER), BLOCK),
+    ("researcher-recherche-autre-param", fetch(API + "/search/repositories?q=a&callback=x", RESEARCHER), BLOCK),
+    ("researcher-recherche-secret", fetch(API + "/search/repositories?q=token%3Dghp_abcdefghijklmnop", RESEARCHER), BLOCK),
+    ("researcher-recherche-longue", fetch(API + "/search/repositories?q=" + "x" * 201, RESEARCHER), BLOCK),
+    ("researcher-github-page", fetch("https://github.com/morluto/rea", RESEARCHER), BLOCK),
+    ("researcher-raw", fetch("https://raw.githubusercontent.com/morluto/rea/main/README.md", RESEARCHER), BLOCK),
+    ("researcher-article", fetch("https://www.mindstudio.ai/blog/reverse-engineer-anything-github-tool", RESEARCHER), BLOCK),
+    ("researcher-sous-domaine-piege", fetch("https://api.github.com.evil.example/repos/morluto/rea", RESEARCHER), BLOCK),
+    ("researcher-http", fetch("http://api.github.com/repos/morluto/rea", RESEARCHER), BLOCK),
+    ("researcher-identifiants", fetch("https://x:y@api.github.com/repos/morluto/rea", RESEARCHER), BLOCK),
+    ("researcher-catalogue-scout", fetch(GH, RESEARCHER), BLOCK),
+    ("scout-pas-de-metadonnees-libres", fetch(API + "/search/repositories?q=x", SCOUT), BLOCK),
     # --- autres agents du plugin : aucun accès réseau ---------------------------------------
     ("explorer-catalogue", fetch(GH, P + "explorer"), BLOCK),
     ("security-catalogue", fetch(GH, P + "security"), BLOCK),
@@ -206,7 +248,9 @@ class FetchAllowlistEndToEndTest(unittest.TestCase):
         env = dict(os.environ, CLAUDE_PROJECT_DIR=project)
         for label, event, expected in (("autorise", fetch(GH, SCOUT), ALLOW),
                 ("bloque", fetch("https://evil.example/", SCOUT), BLOCK),
-                ("websearch", fetch("x", SCOUT, "WebSearch"), BLOCK)):
+                ("websearch", fetch("x", SCOUT, "WebSearch"), BLOCK),
+                ("researcher-websearch", fetch("github repo roblox claude", RESEARCHER, "WebSearch"), ALLOW),
+                ("researcher-contenu", fetch(API + "/repos/morluto/rea/contents", RESEARCHER), BLOCK)):
             with self.subTest(cas=label):
                 result = subprocess.run([bash, os.path.join(HOOKS, "fetch-allowlist.sh")],
                         input=json.dumps(dict(event, cwd=project)).encode("utf-8"),

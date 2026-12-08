@@ -1,14 +1,18 @@
 # -*- coding: utf-8 -*-
 """
-fetch-allowlist : hook PreToolUse de project-forge pour WebFetch et WebSearch (v0.4).
+fetch-allowlist : hook PreToolUse de project-forge pour WebFetch et WebSearch (v0.4, v0.6).
 
-Seul l'agent « scout » du plugin lit du contenu externe, et seulement dans les catalogues
-choisis par l'utilisateur (VISION.md, section 4) :
+Deux agents du plugin seulement ont accès au réseau (VISION.md, sections 4 et 5) :
   1. depuis « scout » : WebSearch est bloqué ; WebFetch n'est autorisé que vers une URL HTTPS
      située sous un catalogue approuvé (section catalogs de registry/allowlist.json du plugin,
      ou ligne [skills.catalogues] de .claude/profile.md du projet) ;
-  2. depuis un autre agent du plugin : WebFetch et WebSearch sont bloqués ;
-  3. la conversation principale et les agents de l'utilisateur ne sont pas concernés : leurs
+  2. depuis « researcher » (recherche de domaine, v0.6) : WebSearch est autorisé pour une
+     requête courte, sans caractère invisible ni rien qui ressemble à un secret ; WebFetch ne
+     lit que des métadonnées GitHub : la fiche d'un dépôt (api.github.com/repos/<o>/<r>) et la
+     recherche de dépôts (api.github.com/search/repositories?q=…), jamais le contenu d'un dépôt
+     ni une autre page (découvrir n'est pas lire) ;
+  3. depuis un autre agent du plugin : WebFetch et WebSearch sont bloqués ;
+  4. la conversation principale et les agents de l'utilisateur ne sont pas concernés : leurs
      accès réseau restent soumis aux permissions habituelles (« ask » par défaut).
 
 Comparaison stricte : même hôte (aucun sous-domaine), chemin égal à celui du catalogue ou situé
@@ -26,8 +30,9 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from typing import List, Optional, Tuple
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import forge_common as fc  # noqa: E402
@@ -36,6 +41,10 @@ import model_router as mr  # noqa: E402
 NAME = "fetch-allowlist"
 NET_TOOLS = frozenset({"WebFetch", "WebSearch"})
 READER = "scout"
+RESEARCHER = "researcher"
+QUERY_LIMIT = 200
+GITHUB_API = "api.github.com"
+GITHUB_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,99}$")
 PROFILE_ROW = "[skills.catalogues]"
 HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
 URL_IN_TEXT = re.compile(r"https://[^\s|<>`\"'()\[\]]+")
@@ -116,6 +125,61 @@ def url_allowed(url: object, catalogs: List[str]) -> bool:
     return False
 
 
+def query_problem(query: object) -> Optional[str]:
+    """Raison de refuser une requête de recherche de researcher, ou None si elle est acceptable."""
+    if not isinstance(query, str) or not query.strip():
+        return "requête absente"
+    if len(query) > QUERY_LIMIT:
+        return "requête de plus de {} caractères".format(QUERY_LIMIT)
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in query):
+        return "caractère de contrôle ou invisible dans la requête"
+    if fc.redact(query) != query:
+        return "la requête contient ce qui ressemble à un secret"
+    return None
+
+
+def researcher_url_allowed(url: object) -> bool:
+    """Métadonnées GitHub seulement : fiche d'un dépôt, ou recherche de dépôts."""
+    target = parse_https(url)
+    if target is None:
+        return False
+    host, segments = target
+    parts = urlsplit(str(url))
+    if host != GITHUB_API or parts.fragment:
+        return False
+    if len(segments) == 3 and segments[0] == "repos":
+        return not parts.query and all(GITHUB_NAME.match(s) for s in segments[1:])
+    if segments == ("search", "repositories"):
+        try:
+            params = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True)
+        except ValueError:
+            return False
+        names = [name for name, _value in params]
+        if names.count("q") != 1 or not set(names) <= {"q", "sort", "order", "per_page", "page"}:
+            return False
+        return all(query_problem(value) is None for _name, value in params)
+    return False
+
+
+def researcher_check(tool: str, event: dict, plugin: str) -> Optional[str]:
+    data = fc.tool_input(event)
+    if tool == "WebSearch":
+        problem = query_problem(data.get("query"))
+        if problem is None:
+            return None
+        return ("Recherche web bloquée ({}) : {}:{} ne cherche que des mots du domaine, jamais des "
+                "données du projet.".format(problem, plugin, RESEARCHER))
+    url = data.get("url")
+    if not isinstance(url, str) or not url:
+        raise fc.HookError("url absente ou invalide")
+    if researcher_url_allowed(url):
+        return None
+    return ("Lecture bloquée : {} n'est pas une métadonnée GitHub autorisée. {}:{} ne lit que "
+            "api.github.com/repos/<propriétaire>/<dépôt> et api.github.com/search/repositories?q=… ; "
+            "le contenu d'un dépôt n'est récupéré qu'après l'accord de l'utilisateur, par le "
+            "circuit de quarantaine (VISION.md, section 4).".format(fc.short(url), plugin, RESEARCHER))
+
+
 def check(event: dict, ctx: fc.Context) -> Optional[str]:
     tool = event.get("tool_name")
     if tool not in NET_TOOLS:
@@ -129,9 +193,12 @@ def check(event: dict, ctx: fc.Context) -> Optional[str]:
     short = mr._short(caller, plugin + ":")
     if short is None:
         return None  # agent de l'utilisateur : permissions habituelles
+    if short == RESEARCHER:
+        return researcher_check(tool, event, plugin)
     if short != READER:
-        return ("Accès réseau bloqué : l'agent « {} » n'a pas accès au réseau. Seul {}:{} lit du "
-                "contenu externe, à la demande du skill research.".format(caller, plugin, READER))
+        return ("Accès réseau bloqué : l'agent « {} » n'a pas accès au réseau. Seuls {}:{} (catalogues "
+                "approuvés) et {}:{} (recherche de domaine) y ont accès.".format(
+                    caller, plugin, READER, plugin, RESEARCHER))
     if tool == "WebSearch":
         return ("Recherche web bloquée : {}:{} ne lit que les catalogues choisis par l'utilisateur, "
                 "jamais par une recherche libre (VISION.md, section 4).".format(plugin, READER))
