@@ -10,7 +10,7 @@
   - {{equipe_table}} : une ligne par rôle retenu, dans l'ordre de forge_tool.py team :
     | `<nom>` | <modèle> | <mission> | <oui si rôle de vérification, sinon non> |
     Chaque nom doit correspondre à un fichier .claude/agents/<nom>.md (check le vérifie).
-  - {{fini}} : [equipe.fini] du profil, recopié ; {{fini_commande}} : la commande qui le mesure
+  - {{fini}} : [equipe.fini], recopié ; {{fini_commande}} : la commande qui le mesure
     ([commandes.test], [commandes.lint]…), ou « aucune commande : vérification par le rôle
     de vérification ».
   - {{autonomie}} : [equipe.autonomie] (prudent ou equipe) ; garder la table du niveau choisi

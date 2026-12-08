@@ -12,9 +12,9 @@
     donné par forge_tool.py team (conventions-projet, metier-<rôle>, outils-<id>). Supprimer la clé
     skills et la ligne {{skills_liste}} pour un agent sans skill. Chaque skill listé doit exister
     dans .claude/skills/ sans disable-model-invocation (forge_tool.py check le vérifie).
-  - Outil « Bash:commandes » d'un profil d'équipe : le remplacer par les commandes réelles du profil
+  - Outil « Bash:commandes » d'un rôle de l'équipe : le remplacer par les commandes réelles du projet
     ([commandes.test], [commandes.lint]…), ex. Bash(npm test *) ; aucune commande connue → pas de Bash.
-  - Serveur MCP d'un rôle (champ mcp du profil) : rien à écrire avant la v0.7 ; le signaler.
+  - Serveur MCP d'un rôle (champ mcp de l'équipe) : rien à écrire avant la v0.7 ; le signaler.
   - {{source}} : source de la ligne du plan. La ligne de justification est obligatoire.
   - Aucun secret. Ne pas recopier ce commentaire.
 -->

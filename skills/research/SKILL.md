@@ -46,13 +46,13 @@ Si un besoin est très spécifique au projet, noter qu'un skill généré sera p
 
 ## Étape 1 bis — Kit de base (v0.6)
 
-Si `[equipe.profil]` est renseigné et qu'un catalogue proposé pour ce profil est **gardé** dans `[skills.catalogues]` (même URL) :
+Si un catalogue proposé pour `[projet.type]` est **gardé** dans `[skills.catalogues]` (même URL) :
 
 ```bash
-FT kit --project "$CLAUDE_PROJECT_DIR" --profile <[equipe.profil]> --languages <[stack.langages], en minuscules, séparés par des virgules>
+FT kit --project "$CLAUDE_PROJECT_DIR" --type "<[projet.type]>" --languages <[stack.langages], en minuscules, séparés par des virgules>
 ```
 
-Chaque pièce donne son `id`, son `path`, son `sha256`, le `commit` de son catalogue et le skill de l'équipe qu'elle sert (`metier-<rôle>`, `outils-<id>`). Pour un besoin servi par une pièce du kit, elle est le **premier candidat** : pas de `resolve` ni de `scout` pour elle, son commit et son empreinte viennent de `registry/allowlist.json` (vérifiés à la publication de project-forge). Le nom du skill adapté (étape 8, `--skill`) est celui de l'équipe : la version adaptée remplace la version générée. Le kit ne dispense d'**aucune** étape suivante : choix de l'utilisateur, quarantaine, les deux passes de SkillSpector, `security`, adaptation, `reviewer`, accord.
+Chaque pièce donne son `id`, son `path`, son `sha256`, le `commit` de son catalogue et ce qu'elle équipe (`pour` : une fonction ou un langage). Le plan validé dit quel skill de l'équipe elle sert (`metier-<rôle>`, `outils-<id>`) ; une pièce que le plan n'associe à aucun skill n'est pas proposée. Pour un besoin servi par une pièce du kit, elle est le **premier candidat** : pas de `resolve` ni de `scout` pour elle, son commit et son empreinte viennent de `registry/allowlist.json` (vérifiés à la publication de project-forge). Le nom du skill adapté (étape 8, `--skill`) est celui de l'équipe : la version adaptée remplace la version générée. Le kit ne dispense d'**aucune** étape suivante : choix de l'utilisateur, quarantaine, les deux passes de SkillSpector, `security`, adaptation, `reviewer`, accord.
 
 ## Étape 2 — Figer le commit de chaque catalogue
 

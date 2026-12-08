@@ -46,18 +46,18 @@ Règles propres à cette section :
 
 ## 1 ter. L'équipe (v0.6)
 
-project-forge installe une équipe de sous-agents adaptée au domaine (`VISION.md`, section 7), à partir d'un **profil de départ** (`skills/generate/teams/`) : `forge_tool.py team --profile liste` les énumère.
+project-forge installe une équipe de sous-agents adaptée au domaine (`VISION.md`, section 7). Aucune équipe n'est livrée toute faite : `init` la **compose sur mesure** pour ce projet, d'après l'analyse, le dossier de domaine et ces réponses, et la propose dans le plan.
 
 | Id | Question | Poser si | Choix proposés | Utilisé pour |
 |---|---|---|---|---|
-| [equipe.profil] | Quelle équipe de départ correspond à votre projet ? | toujours ; proposer le profil dont `types` contient `[projet.type]` | profils livrés (application · roblox · video-blender · retro-ingenierie) · aucune équipe | rôles proposés dans le plan (`forge_tool.py team`) ; « je ne sais pas » ou « aucune » : pas d'équipe |
-| [equipe.fini] | Quand une tâche est-elle « finie » pour ce projet ? | `[equipe.profil]` ≠ aucune ; proposer le critère du profil (`fini`), avec la commande qui le mesure si elle existe | critère du profil · critère ajusté (préciser) | skill `mission` (critère de « fini », commande de vérification) |
-| [equipe.autonomie] | Quel niveau d'autonomie pour l'équipe ? | `[equipe.profil]` ≠ aucune | equipe (le chef déploie et l'équipe produit sans demander ; accord pour le plan, les pièces externes et la livraison) · prudent (chaque modification et chaque commit sont soumis à l'utilisateur) | skill `mission` ; `[autonomie.edition]` et `[autonomie.commit]` proposés en conséquence ; défaut : equipe |
+| [equipe.active] | Voulez-vous une équipe de sous-agents pour ce projet, composée sur mesure dans le plan ? | toujours | oui · non | rôles proposés dans le plan (composés par `init`, vérifiés par `forge_tool.py team`) ; « je ne sais pas » vaut **oui** (l'équipe reste à valider dans le plan) |
+| [equipe.fini] | Quand une tâche est-elle « finie » pour ce projet ? | `[equipe.active]` = oui ; proposer un critère tiré du domaine (tests verts, niveau jouable, rendu validé, résultat reproduit…), avec la commande qui le mesure si elle existe | critère proposé · critère ajusté (préciser) | skill `mission` (critère de « fini », commande de vérification) |
+| [equipe.autonomie] | Quel niveau d'autonomie pour l'équipe ? | `[equipe.active]` = oui | equipe (le chef déploie et l'équipe produit sans demander ; accord pour le plan, les pièces externes et la livraison) · prudent (chaque modification et chaque commit sont soumis à l'utilisateur) | skill `mission` ; `[autonomie.edition]` et `[autonomie.commit]` proposés en conséquence ; défaut : equipe |
 
 Règles propres à cette section :
 
-- Présenter **tous** les rôles du profil (nom, modèle, mission) avant de demander la confirmation : l'équipe est complète dès le départ, quelle que soit la taille du projet. Le chef de projet ne déploie ensuite que les rôles utiles à chaque mission ; un rôle installé et inutilisé ne coûte rien.
-- Un rôle peut être retiré ou ajouté **dans le plan** ; le profil livré ne change pas.
+- Les rôles eux-mêmes ne sont pas demandés ici : `init` les compose et les présente **tous** dans le plan (nom, modèle, mission). L'équipe est complète dès le départ, quelle que soit la taille du projet ; le chef de projet ne déploie ensuite que les rôles utiles à chaque mission, et un rôle installé et inutilisé ne coûte rien.
+- Un rôle peut être retiré, ajouté ou modifié **dans le plan** ; l'équipe modifiée est vérifiée de nouveau.
 - `[equipe.autonomie]` = prudent : proposer `ask` pour `[autonomie.edition]` et `[autonomie.commit]` ; equipe : `allow` pour les deux. L'utilisateur peut encore les ajuster en section 4, sauf qu'un niveau prudent n'admet jamais `allow` (`forge_tool.py check` le refuse).
 - Le niveau « autonome » de `VISION.md` (adoption sans accord d'une pièce de texte) n'est pas encore proposé.
 - Le dossier de domaine (étape 2 bis de `init`) peut suggérer un rôle de plus ou une pièce pour un rôle ; c'est l'utilisateur qui décide.
@@ -101,12 +101,12 @@ Présenter le tableau des quatre niveaux (voir `VISION.md`), puis demander seule
 
 | Id | Question | Poser si | Choix proposés | Utilisé pour |
 |---|---|---|---|---|
-| [skills.catalogues] | Dans quels catalogues de skills voulez-vous que je cherche ? Donnez l'URL du dépôt Git de chacun. | `[autonomie.skills_externes]` = ask | catalogues proposés pour le profil d'équipe (déjà cochés, à garder ou décocher) · URL HTTPS de dépôts Git fournies par l'utilisateur · aucun (tout générer) | catalogues du skill `research` et liste blanche du hook `fetch-allowlist` (une ligne `[skills.catalogues]` par catalogue dans `.claude/profile.md`) ; un catalogue est recopié dans `catalogs` de `.claude/forge.lock.json` quand un de ses skills est inscrit par `forge_tool.py adopt` |
+| [skills.catalogues] | Dans quels catalogues de skills voulez-vous que je cherche ? Donnez l'URL du dépôt Git de chacun. | `[autonomie.skills_externes]` = ask | catalogues proposés pour `[projet.type]` (déjà cochés, à garder ou décocher) · URL HTTPS de dépôts Git fournies par l'utilisateur · aucun (tout générer) | catalogues du skill `research` et liste blanche du hook `fetch-allowlist` (une ligne `[skills.catalogues]` par catalogue dans `.claude/profile.md`) ; un catalogue est recopié dans `catalogs` de `.claude/forge.lock.json` quand un de ses skills est inscrit par `forge_tool.py adopt` |
 
 Règles propres à cette question :
 
 - L'utilisateur choisit **librement** ses catalogues ; il n'y a pas de liste imposée.
-- **Catalogue proposé (v0.6).** Si `[equipe.profil]` a un catalogue proposé (`forge_tool.py kit --profile <profil>`, section `proposed` de `registry/allowlist.json` ; aujourd'hui ECC pour `application`), le présenter **déjà coché** quand `coche` vaut `true`, avec sa licence, son commit figé, ce qui a été vérifié (`verification`) et les pièces du kit qui serviraient ce projet (`--languages` = `[stack.langages]`). L'utilisateur le garde ou le décoche ; il peut en ajouter d'autres. Gardé, il devient une ligne `[skills.catalogues]` (source : `entretien (proposé par project-forge)`) ; décoché, il n'est écrit nulle part.
+- **Catalogue proposé (v0.6).** Si `[projet.type]` a un catalogue proposé (`forge_tool.py kit --type "<[projet.type]>"`, section `proposed` de `registry/allowlist.json` ; aujourd'hui ECC pour les projets logiciels), le présenter **déjà coché** quand `coche` vaut `true`, avec sa licence, son commit figé, ce qui a été vérifié (`verification`) et les pièces du kit qui serviraient ce projet (`--languages` = `[stack.langages]`). L'utilisateur le garde ou le décoche ; il peut en ajouter d'autres. Gardé, il devient une ligne `[skills.catalogues]` (source : `entretien (proposé par project-forge)`) ; décoché, il n'est écrit nulle part.
 - Avec un catalogue proposé, `[autonomie.skills_externes]` (section 4) est proposé à `ask`, en le disant : sans cela, ni le catalogue ni son kit ne servent. « Je ne sais pas » garde le défaut `deny`, et le catalogue n'est pas proposé.
 - En v0.4, un catalogue est un **dépôt Git en HTTPS** (par exemple `https://github.com/<owner>/<repo>`), sans identifiants ni paramètres. Un site d'index qui n'est pas un dépôt Git n'est pas encore pris en charge : le dire et proposer « tout générer ».
 - SkillSpector doit être installé, et `claude` disponible (passe LLM), pour ajouter un skill externe : le signaler dès cette question.

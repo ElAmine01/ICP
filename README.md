@@ -3,7 +3,7 @@
 > Une configuration Claude Code sur mesure, justifiée et sûre, pour chaque projet.
 > *(nom provisoire)*
 
-**Statut : v0.6.0 publiée — équipe du projet adaptée au domaine (recherche de domaine, profils d'équipe, skills par rôle, chef de projet `/mission`), catalogue ECC proposé et kit de base, agents, règles et méthodes externes ; `/project-forge:init` génère `CLAUDE.md`, `.claude/settings.json` et les règles, skills et agents sur mesure ; hooks copiables dans le projet, configuration inventoriée et contrôlée ; cinq hooks de sécurité testés ; skills externes recherchés dans vos catalogues, mis en quarantaine, analysés par le filet et SkillSpector (statique et LLM), puis adaptés ; mémoire protégée (`lessons.md`), journal des actions sensibles et commande `audit`.**
+**Statut : v0.6.0 publiée — équipe du projet adaptée au domaine (recherche de domaine, équipe composée sur mesure, skills par rôle, chef de projet `/mission`), catalogue ECC proposé et kit de base, agents, règles et méthodes externes ; `/project-forge:init` génère `CLAUDE.md`, `.claude/settings.json` et les règles, skills et agents sur mesure ; hooks copiables dans le projet, configuration inventoriée et contrôlée ; cinq hooks de sécurité testés ; skills externes recherchés dans vos catalogues, mis en quarantaine, analysés par le filet et SkillSpector (statique et LLM), puis adaptés ; mémoire protégée (`lessons.md`), journal des actions sensibles et commande `audit`.**
 
 ## Pourquoi
 
