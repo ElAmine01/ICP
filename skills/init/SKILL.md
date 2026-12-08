@@ -99,7 +99,8 @@ Règles du plan :
 - **Équipe du projet** (v0.6), si `[equipe.profil]` ≠ aucune : lancer `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/forge_tool.py" team --project "$CLAUDE_PROJECT_DIR" --profile <[equipe.profil]> --size <[equipe.taille]>` (code 2 : profil invalide, ne rien proposer). Ajouter au plan :
   - une ligne par rôle : agent `.claude/agents/<nom>.md`, avec son modèle et sa mission (source : `profil d'équipe : <profil>, <taille>`) ; `Bash:commandes` devient les commandes réelles du profil, sinon le rôle n'a pas `Bash` ;
   - une ligne par skill à préparer : `.claude/skills/<nom>/SKILL.md` (modèle `role-skill.md`). `conventions-projet` est toujours généré ; un skill `metier-…` ou `outils-…` est généré à partir du besoin décrit, sauf si l'utilisateur a retenu pour lui une pièce du dossier de domaine (elle passe alors par le skill `research`) ;
-  - pour un rôle qui prévoit un serveur MCP : une ligne « serveur MCP <outil> : prévu pour la v0.7, non installé ».
+  - pour un rôle qui prévoit un serveur MCP : une ligne « serveur MCP <outil> : prévu pour la v0.7, non installé » ;
+  - le skill du chef de projet : `.claude/skills/mission/SKILL.md` (modèle `mission.md`, appelé par `/mission`), avec l'équipe retenue, `[equipe.fini]` et `[equipe.autonomie]` (source : `profil d'équipe : <profil>, <taille>` et `entretien : [equipe.autonomie]`).
   Le chef de projet (le Claude principal) et l'éclaireur (`scout`) ne sont pas dans le plan : ils existent toujours.
 
 ## Étape 4 — Validation
