@@ -41,6 +41,13 @@
 | [domaine.references] | Dépôts, outils ou méthodes de référence connus de l'utilisateur | {{domaine.references}} | {{source}} |
 | [domaine.outils] | Outils du domaine que l'utilisateur possède ou utilise | {{domaine.outils}} | {{source}} |
 
+## 1 ter. L'équipe
+
+| Id | Question | Réponse | Source |
+|---|---|---|---|
+| [equipe.profil] | Profil d'équipe de départ (application, roblox, video-blender, retro-ingenierie, aucune) | {{equipe.profil}} | {{source}} |
+| [equipe.taille] | Taille de l'équipe (petit, moyen, grand) | {{equipe.taille}} | {{source}} |
+
 ## 2. Stack et commandes
 
 | Id | Question | Réponse | Source |
