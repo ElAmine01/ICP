@@ -3,7 +3,7 @@
 > Une configuration Claude Code sur mesure, justifiée et sûre, pour chaque projet.
 > *(nom provisoire)*
 
-**Statut : v0.5.0 publiée — `/project-forge:init` génère `CLAUDE.md`, `.claude/settings.json` et les règles, skills et agents sur mesure ; hooks copiables dans le projet, configuration inventoriée et contrôlée ; cinq hooks de sécurité testés ; skills externes recherchés dans vos catalogues, mis en quarantaine, analysés par le filet et SkillSpector (statique et LLM), puis adaptés ; mémoire protégée (`lessons.md`), journal des actions sensibles et commande `audit`.**
+**Statut : v0.6.0 publiée — équipe du projet adaptée au domaine (recherche de domaine, profils d'équipe, skills par rôle, chef de projet `/mission`), catalogue ECC proposé et kit de base, agents, règles et méthodes externes ; `/project-forge:init` génère `CLAUDE.md`, `.claude/settings.json` et les règles, skills et agents sur mesure ; hooks copiables dans le projet, configuration inventoriée et contrôlée ; cinq hooks de sécurité testés ; skills externes recherchés dans vos catalogues, mis en quarantaine, analysés par le filet et SkillSpector (statique et LLM), puis adaptés ; mémoire protégée (`lessons.md`), journal des actions sensibles et commande `audit`.**
 
 ## Pourquoi
 
@@ -175,8 +175,8 @@ project-forge/
 | **v0.3** | Agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche), `forge_tool.py` | ✅ publiée (0.3.0) |
 | **v0.4** | Skill `research`, agents `scout` et `security`, catalogues choisis par l'utilisateur, scanner SkillSpector et filet, adaptation | ✅ publiée (0.4.0) |
 | **v0.5** | `lessons.md`, journal des actions sensibles, commande `audit` | ✅ publiée (0.5.0) |
-| v0.6 | Équipe du projet : recherche de domaine, équipe adaptée au domaine (logiciel, jeu, vidéo, rétro-ingénierie…), skills par rôle, `/mission`, niveaux d'autonomie | 🚧 prochaine |
-| v0.7 | Serveurs MCP vérifiés et attribués par rôle, zone de contenu hostile | à venir |
+| **v0.6** | Équipe du projet : recherche de domaine, équipe adaptée au domaine (logiciel, jeu, vidéo, rétro-ingénierie…), skills par rôle, `/mission`, niveaux d'autonomie, catalogue ECC et kit de base | ✅ publiée (0.6.0) |
+| v0.7 | Serveurs MCP vérifiés et attribués par rôle, zone de contenu hostile | 🚧 prochaine |
 
 Historique détaillé : [CHANGELOG.md](CHANGELOG.md).
 

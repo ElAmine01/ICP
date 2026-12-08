@@ -1,7 +1,7 @@
 {
   "name": "project-forge",
-  "version": "0.5.0",
-  "description": "Analyse un dépôt, interroge l'utilisateur sur ce qui manque, puis génère une configuration Claude Code sur mesure (CLAUDE.md, settings, rules, skills, hooks). v0.3 : /project-forge:init génère CLAUDE.md, .claude/settings.json et les règles, skills et agents sur mesure (agent generator), copie au besoin les hooks dans le projet, puis inventorie et contrôle la configuration (forge_tool.py) ; recherche, quarantaine et adaptation de skills externes (SkillSpector) ; v0.5 : mémoire protégée (.claude/lessons.md, forge_lessons.py), journal des actions sensibles et commande /project-forge:audit ; hooks block-destructive, protect-secrets, confine-to-project, model-router et fetch-allowlist.",
+  "version": "0.6.0",
+  "description": "Analyse un dépôt, interroge l'utilisateur sur ce qui manque, puis génère une configuration Claude Code sur mesure (CLAUDE.md, settings, rules, skills, hooks). v0.3 : /project-forge:init génère CLAUDE.md, .claude/settings.json et les règles, skills et agents sur mesure (agent generator), copie au besoin les hooks dans le projet, puis inventorie et contrôle la configuration (forge_tool.py) ; recherche, quarantaine et adaptation de skills externes (SkillSpector) ; v0.5 : mémoire protégée (.claude/lessons.md, forge_lessons.py), journal des actions sensibles et commande /project-forge:audit ; v0.6 : équipe du projet (recherche de domaine par l'agent researcher, profils d'équipe, skills préchargés par rôle, chef de projet /mission), catalogue ECC proposé et kit de base, agents, règles et méthodes externes ; hooks block-destructive, protect-secrets, confine-to-project, model-router et fetch-allowlist.",
   "author": {
     "name": "project-forge contributors"
   },
