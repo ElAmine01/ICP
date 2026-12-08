@@ -547,6 +547,117 @@
 2|self.assertEqual(bad.returncode, 2)
 0|
 0|
+0|class KitTest(unittest.TestCase):
+1|"""Catalogues proposés et kit de base (section proposed de registry/allowlist.json, v0.6)."""
+0|
+1|def setUp(self):
+2|self.registry = ft.read_json(os.path.join(ROOT, "registry", "allowlist.json"))
+0|
+1|def test_shipped_registry_is_valid(self):
+2|self.assertEqual(ft.registry_problems(self.registry, ROOT), [])
+2|self.assertEqual((self.registry["catalogs"], self.registry["entries"]), ([], []))
+2|ecc = self.registry["proposed"][0]
+2|self.assertEqual((ecc["id"], ecc["url"], ecc["license"], ecc["profils"], ecc["coche"]),
+3|("ecc", "https://github.com/affaan-m/ECC", "MIT", ["application"], True))
+2|self.assertEqual(len(ecc["kit"]), 8)
+0|
+1|def test_kit_for_profile(self):
+2|kit = ft.kit_for(ft.load_registry(ROOT), "application", ["Python", " typescript "])
+2|self.assertEqual(len(kit), 1)
+2|skills = {p["id"]: p["skill"] for p in kit[0]["pieces"]}
+2|self.assertEqual(skills, {
+3|"ecc/coding-standards": "metier-developpeur",
+3|"ecc/verification-loop": "metier-relecteur",
+3|"ecc/hexagonal-architecture": "metier-architecte",
+3|"ecc/python-patterns": "outils-langage",
+3|"ecc/typescript-patterns": "outils-langage",
+2|})
+2|# Chaque skill servi est bien un skill de l'équipe (noms de forge_tool.py team).
+2|team = {s["nom"] for s in ft.team_for_size(ft.load_team(ROOT, "application"), "grand")["skills"]}
+2|self.assertLessEqual(set(skills.values()), team)
+2|self.assertEqual(len(ft.kit_for(ft.load_registry(ROOT), "application")[0]["pieces"]), 8)
+2|self.assertEqual(ft.kit_for(ft.load_registry(ROOT), "application", [])[0]["pieces"][-1]["id"],
+3|"ecc/hexagonal-architecture")
+2|self.assertEqual(ft.kit_for(ft.load_registry(ROOT), "roblox"), [])
+0|
+1|def test_refused_registries(self):
+2|base = self.registry
+2|def catalog(**values):
+3|data = json.loads(json.dumps(base))
+3|data["proposed"][0].update(values)
+3|return data
+2|def piece(index, **values):
+3|data = json.loads(json.dumps(base))
+3|data["proposed"][0]["kit"][index].update(values)
+3|return data
+2|approved = json.loads(json.dumps(base))
+2|approved["catalogs"] = [{"id": "ecc", "type": "github-repo", "url": "https://github.com/affaan-m/ECC.git"}]
+2|double = json.loads(json.dumps(base))
+2|double["proposed"][0]["kit"].append(dict(double["proposed"][0]["kit"][0], id="ecc/autre"))
+2|cases = [
+3|("deja-approuve", approved),
+3|("commit-branche", catalog(commit="main")),
+3|("commit-court", catalog(commit="4adeee67")),
+3|("url-http", catalog(url="http://github.com/affaan-m/ECC")),
+3|("url-autre-hote", catalog(url="https://gitlab.com/affaan-m/ECC")),
+3|("url-sous-chemin", catalog(url="https://github.com/affaan-m/ECC/tree/main")),
+3|("url-identifiants", catalog(url="https://user:pass@github.com/affaan-m/ECC")),
+3|("profil-inconnu", catalog(profils=["inconnu"])),
+3|("sans-profil", catalog(profils=[])),
+3|("coche-texte", catalog(coche="oui")),
+3|("propose-par-tiers", catalog(proposedBy="affaan-m")),
+3|("sans-licence", catalog(license="")),
+3|("id-invalide", catalog(id="../ecc")),
+3|("cle-en-trop", catalog(install=True)),
+3|("kit-invalide", catalog(kit="tout")),
+3|("piece-autre-catalogue", piece(0, id="autre/coding-standards")),
+3|("piece-kind-inconnu", piece(0, kind="mcp-server")),
+3|("piece-sans-empreinte", piece(0, sha256="")),
+3|("piece-empreinte-courte", piece(0, sha256="adafa003")),
+3|("piece-chemin-remonte", piece(0, path="skills/../hooks")),
+3|("piece-chemin-absolu", piece(0, path="/etc/passwd")),
+3|("piece-role-inconnu", piece(0, pour={"couche": "metier", "role": "pirate"})),
+3|("piece-role-sans-metier", piece(0, pour={"couche": "metier", "role": "explorateur"})),
+3|("piece-outil-inconnu", piece(3, pour={"couche": "outils", "outil": "moteur", "langage": "python"})),
+3|("piece-langage-invalide", piece(3, pour={"couche": "outils", "outil": "langage", "langage": "Py thon"})),
+3|("piece-couche-inconnue", piece(0, pour={"couche": "conventions"})),
+3|("piece-cle-en-trop", piece(0, script="install.sh")),
+3|("piece-meme-place", piece(1, pour={"couche": "metier", "role": "developpeur"})),
+3|("piece-id-double", double),
+3|("sans-catalogs", dict(base, catalogs=None)),
+3|("proposed-objet", dict(base, proposed={})),
+2|]
+2|for label, data in cases:
+3|with self.subTest(cas=label):
+4|self.assertTrue(ft.registry_problems(data, ROOT), label)
+2|self.assertTrue(ft.registry_problems([], ROOT))
+0|
+1|def test_command_line(self):
+2|env = dict(os.environ, PYTHONIOENCODING="utf-8")
+2|script = os.path.join(ROOT, "scripts", "forge_tool.py")
+2|done = subprocess.run([sys.executable, script, "kit", "--project", ROOT, "--profile", "application",
+3|"--languages", "go"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+2|self.assertEqual(done.returncode, 0, done.stderr)
+2|pieces = json.loads(done.stdout.decode("utf-8"))[0]["pieces"]
+2|self.assertEqual([p["id"] for p in pieces if p["skill"] == "outils-langage"], ["ecc/golang-patterns"])
+2|bad = subprocess.run([sys.executable, script, "kit", "--project", ROOT, "--profile", "inconnu"],
+3|stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+2|self.assertEqual(bad.returncode, 2)
+0|
+1|def test_broken_registry_refused_by_command(self):
+2|plugin = tempfile.mkdtemp(prefix="forge-plugin-")
+2|self.addCleanup(shutil.rmtree, plugin, True)
+2|shutil.copytree(os.path.join(ROOT, "skills", "generate", "teams"),
+3|os.path.join(plugin, "skills", "generate", "teams"))
+2|os.makedirs(os.path.join(plugin, "registry"))
+2|data = json.loads(json.dumps(self.registry))
+2|data["proposed"][0]["commit"] = "main"
+2|with open(os.path.join(plugin, "registry", "allowlist.json"), "w", encoding="utf-8") as handle:
+3|json.dump(data, handle)
+2|with self.assertRaises(ft.ForgeError):
+3|ft.load_registry(plugin)
+0|
+0|
 0|MISSION = ("---\nname: mission\ndescription: Chef de projet de l'équipe.\nallowed-tools: Read, Grep, Glob\n"
 3|"disable-model-invocation: true\n---\n"
 3|"<!-- project-forge: source = profil d'équipe : application, petit -->\n# Mission\n\n"
