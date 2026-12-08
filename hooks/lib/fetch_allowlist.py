@@ -9,8 +9,9 @@ Deux agents du plugin seulement ont accès au réseau (VISION.md, sections 4 et 
   2. depuis « researcher » (recherche de domaine, v0.6) : WebSearch est autorisé pour une
      requête courte, sans caractère invisible ni rien qui ressemble à un secret ; WebFetch ne
      lit que des métadonnées GitHub : la fiche d'un dépôt (api.github.com/repos/<o>/<r>) et la
-     recherche de dépôts (api.github.com/search/repositories?q=…), jamais le contenu d'un dépôt
-     ni une autre page (découvrir n'est pas lire) ;
+     recherche de dépôts (api.github.com/search/repositories?q=…), plus la recherche de l'index
+     de skills.sh (skills.sh/api/search?q=…), jamais le contenu d'un dépôt ni une autre page
+     (découvrir n'est pas lire) ;
   3. depuis un autre agent du plugin : WebFetch et WebSearch sont bloqués ;
   4. la conversation principale et les agents de l'utilisateur ne sont pas concernés : leurs
      accès réseau restent soumis aux permissions habituelles (« ask » par défaut).
@@ -45,6 +46,10 @@ RESEARCHER = "researcher"
 QUERY_LIMIT = 200
 GITHUB_API = "api.github.com"
 GITHUB_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,99}$")
+# Index de skills.sh (Vercel Labs) : la recherche publique, sans authentification, qu'utilise
+# « npx skills find ». Découverte seulement : nom, dépôt source, nombre d'installations.
+SKILLS_SH = "skills.sh"
+GITHUB_OWNER = re.compile(r"^[a-z0-9][a-z0-9-]{0,38}$")
 PROFILE_ROW = "[skills.catalogues]"
 HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
 URL_IN_TEXT = re.compile(r"https://[^\s|<>`\"'()\[\]]+")
@@ -139,13 +144,18 @@ def query_problem(query: object) -> Optional[str]:
 
 
 def researcher_url_allowed(url: object) -> bool:
-    """Métadonnées GitHub seulement : fiche d'un dépôt, ou recherche de dépôts."""
+    """Métadonnées seulement : fiche d'un dépôt GitHub, recherche de dépôts GitHub, ou recherche
+    de skills dans l'index de skills.sh (v0.6)."""
     target = parse_https(url)
     if target is None:
         return False
     host, segments = target
     parts = urlsplit(str(url))
-    if host != GITHUB_API or parts.fragment:
+    if parts.fragment:
+        return False
+    if host == SKILLS_SH:
+        return skills_sh_search_allowed(segments, parts.query)
+    if host != GITHUB_API:
         return False
     if len(segments) == 3 and segments[0] == "repos":
         return not parts.query and all(GITHUB_NAME.match(s) for s in segments[1:])
@@ -161,6 +171,26 @@ def researcher_url_allowed(url: object) -> bool:
     return False
 
 
+def skills_sh_search_allowed(segments: Tuple[str, ...], query: str) -> bool:
+    """https://skills.sh/api/search?q=…[&owner=…] : un seul q, contrôlé comme une recherche web ;
+    owner facultatif, nom de compte GitHub. Ni fiche de skill, ni contenu, ni autre point d'accès."""
+    if segments != ("api", "search"):
+        return False
+    try:
+        params = parse_qsl(query, keep_blank_values=True, strict_parsing=True)
+    except ValueError:
+        return False
+    names = [name for name, _value in params]
+    if names.count("q") != 1 or names.count("owner") > 1 or not set(names) <= {"q", "owner"}:
+        return False
+    for name, value in params:
+        if name == "q" and query_problem(value) is not None:
+            return False
+        if name == "owner" and not GITHUB_OWNER.match(value):
+            return False
+    return True
+
+
 def researcher_check(tool: str, event: dict, plugin: str) -> Optional[str]:
     data = fc.tool_input(event)
     if tool == "WebSearch":
@@ -174,8 +204,9 @@ def researcher_check(tool: str, event: dict, plugin: str) -> Optional[str]:
         raise fc.HookError("url absente ou invalide")
     if researcher_url_allowed(url):
         return None
-    return ("Lecture bloquée : {} n'est pas une métadonnée GitHub autorisée. {}:{} ne lit que "
-            "api.github.com/repos/<propriétaire>/<dépôt> et api.github.com/search/repositories?q=… ; "
+    return ("Lecture bloquée : {} n'est pas une métadonnée autorisée. {}:{} ne lit que "
+            "api.github.com/repos/<propriétaire>/<dépôt>, api.github.com/search/repositories?q=… et "
+            "skills.sh/api/search?q=… ; "
             "le contenu d'un dépôt n'est récupéré qu'après l'accord de l'utilisateur, par le "
             "circuit de quarantaine (VISION.md, section 4).".format(fc.short(url), plugin, RESEARCHER))
 
