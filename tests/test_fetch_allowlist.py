@@ -222,6 +222,10 @@ class FetchAllowlistTest(unittest.TestCase):
     def test_liste_blanche_livree_vide(self):
         with open(os.path.join(ROOT, "registry", "allowlist.json"), encoding="utf-8") as handle:
             self.assertEqual(json.load(handle)["catalogs"], [])
+        # Un catalogue proposé (v0.6) n'est pas approuvé tant que l'utilisateur ne l'a pas gardé.
+        self.assertNotIn("https://github.com/affaan-m/ECC", fa.approved_catalogs(self.project, ROOT))
+        self.assertFalse(fa.url_allowed("https://github.com/affaan-m/ECC/blob/main/README.md",
+            fa.approved_catalogs(self.project, ROOT)))
 
 
 class DeclarationTest(unittest.TestCase):

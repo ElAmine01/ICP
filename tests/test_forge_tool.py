@@ -547,6 +547,117 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(bad.returncode, 2)
 
 
+class KitTest(unittest.TestCase):
+    """Catalogues proposés et kit de base (section proposed de registry/allowlist.json, v0.6)."""
+
+    def setUp(self):
+        self.registry = ft.read_json(os.path.join(ROOT, "registry", "allowlist.json"))
+
+    def test_shipped_registry_is_valid(self):
+        self.assertEqual(ft.registry_problems(self.registry, ROOT), [])
+        self.assertEqual((self.registry["catalogs"], self.registry["entries"]), ([], []))
+        ecc = self.registry["proposed"][0]
+        self.assertEqual((ecc["id"], ecc["url"], ecc["license"], ecc["profils"], ecc["coche"]),
+            ("ecc", "https://github.com/affaan-m/ECC", "MIT", ["application"], True))
+        self.assertEqual(len(ecc["kit"]), 8)
+
+    def test_kit_for_profile(self):
+        kit = ft.kit_for(ft.load_registry(ROOT), "application", ["Python", " typescript "])
+        self.assertEqual(len(kit), 1)
+        skills = {p["id"]: p["skill"] for p in kit[0]["pieces"]}
+        self.assertEqual(skills, {
+            "ecc/coding-standards": "metier-developpeur",
+            "ecc/verification-loop": "metier-relecteur",
+            "ecc/hexagonal-architecture": "metier-architecte",
+            "ecc/python-patterns": "outils-langage",
+            "ecc/typescript-patterns": "outils-langage",
+        })
+        # Chaque skill servi est bien un skill de l'équipe (noms de forge_tool.py team).
+        team = {s["nom"] for s in ft.team_for_size(ft.load_team(ROOT, "application"), "grand")["skills"]}
+        self.assertLessEqual(set(skills.values()), team)
+        self.assertEqual(len(ft.kit_for(ft.load_registry(ROOT), "application")[0]["pieces"]), 8)
+        self.assertEqual(ft.kit_for(ft.load_registry(ROOT), "application", [])[0]["pieces"][-1]["id"],
+            "ecc/hexagonal-architecture")
+        self.assertEqual(ft.kit_for(ft.load_registry(ROOT), "roblox"), [])
+
+    def test_refused_registries(self):
+        base = self.registry
+        def catalog(**values):
+            data = json.loads(json.dumps(base))
+            data["proposed"][0].update(values)
+            return data
+        def piece(index, **values):
+            data = json.loads(json.dumps(base))
+            data["proposed"][0]["kit"][index].update(values)
+            return data
+        approved = json.loads(json.dumps(base))
+        approved["catalogs"] = [{"id": "ecc", "type": "github-repo", "url": "https://github.com/affaan-m/ECC.git"}]
+        double = json.loads(json.dumps(base))
+        double["proposed"][0]["kit"].append(dict(double["proposed"][0]["kit"][0], id="ecc/autre"))
+        cases = [
+            ("deja-approuve", approved),
+            ("commit-branche", catalog(commit="main")),
+            ("commit-court", catalog(commit="4adeee67")),
+            ("url-http", catalog(url="http://github.com/affaan-m/ECC")),
+            ("url-autre-hote", catalog(url="https://gitlab.com/affaan-m/ECC")),
+            ("url-sous-chemin", catalog(url="https://github.com/affaan-m/ECC/tree/main")),
+            ("url-identifiants", catalog(url="https://user:pass@github.com/affaan-m/ECC")),
+            ("profil-inconnu", catalog(profils=["inconnu"])),
+            ("sans-profil", catalog(profils=[])),
+            ("coche-texte", catalog(coche="oui")),
+            ("propose-par-tiers", catalog(proposedBy="affaan-m")),
+            ("sans-licence", catalog(license="")),
+            ("id-invalide", catalog(id="../ecc")),
+            ("cle-en-trop", catalog(install=True)),
+            ("kit-invalide", catalog(kit="tout")),
+            ("piece-autre-catalogue", piece(0, id="autre/coding-standards")),
+            ("piece-kind-inconnu", piece(0, kind="mcp-server")),
+            ("piece-sans-empreinte", piece(0, sha256="")),
+            ("piece-empreinte-courte", piece(0, sha256="adafa003")),
+            ("piece-chemin-remonte", piece(0, path="skills/../hooks")),
+            ("piece-chemin-absolu", piece(0, path="/etc/passwd")),
+            ("piece-role-inconnu", piece(0, pour={"couche": "metier", "role": "pirate"})),
+            ("piece-role-sans-metier", piece(0, pour={"couche": "metier", "role": "explorateur"})),
+            ("piece-outil-inconnu", piece(3, pour={"couche": "outils", "outil": "moteur", "langage": "python"})),
+            ("piece-langage-invalide", piece(3, pour={"couche": "outils", "outil": "langage", "langage": "Py thon"})),
+            ("piece-couche-inconnue", piece(0, pour={"couche": "conventions"})),
+            ("piece-cle-en-trop", piece(0, script="install.sh")),
+            ("piece-meme-place", piece(1, pour={"couche": "metier", "role": "developpeur"})),
+            ("piece-id-double", double),
+            ("sans-catalogs", dict(base, catalogs=None)),
+            ("proposed-objet", dict(base, proposed={})),
+        ]
+        for label, data in cases:
+            with self.subTest(cas=label):
+                self.assertTrue(ft.registry_problems(data, ROOT), label)
+        self.assertTrue(ft.registry_problems([], ROOT))
+
+    def test_command_line(self):
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        script = os.path.join(ROOT, "scripts", "forge_tool.py")
+        done = subprocess.run([sys.executable, script, "kit", "--project", ROOT, "--profile", "application",
+            "--languages", "go"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        pieces = json.loads(done.stdout.decode("utf-8"))[0]["pieces"]
+        self.assertEqual([p["id"] for p in pieces if p["skill"] == "outils-langage"], ["ecc/golang-patterns"])
+        bad = subprocess.run([sys.executable, script, "kit", "--project", ROOT, "--profile", "inconnu"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        self.assertEqual(bad.returncode, 2)
+
+    def test_broken_registry_refused_by_command(self):
+        plugin = tempfile.mkdtemp(prefix="forge-plugin-")
+        self.addCleanup(shutil.rmtree, plugin, True)
+        shutil.copytree(os.path.join(ROOT, "skills", "generate", "teams"),
+            os.path.join(plugin, "skills", "generate", "teams"))
+        os.makedirs(os.path.join(plugin, "registry"))
+        data = json.loads(json.dumps(self.registry))
+        data["proposed"][0]["commit"] = "main"
+        with open(os.path.join(plugin, "registry", "allowlist.json"), "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        with self.assertRaises(ft.ForgeError):
+            ft.load_registry(plugin)
+
+
 MISSION = ("---\nname: mission\ndescription: Chef de projet de l'équipe.\nallowed-tools: Read, Grep, Glob\n"
             "disable-model-invocation: true\n---\n"
             "<!-- project-forge: source = profil d'équipe : application, petit -->\n# Mission\n\n"

@@ -16,13 +16,16 @@ Sous-commandes :
   adopt          inscrit dans forge.lock.json un skill externe adapté (v0.4), après avoir revérifié
    la quarantaine (empreinte, scan.json OK, SkillSpector lu, catalogue approuvé) ;
   team           équipe de départ d'un domaine (v0.6) : rôles retenus pour une taille de projet et
-   skills à préparer, d'après skills/generate/teams/<profil>.json, vérifié au passage.
+   skills à préparer, d'après skills/generate/teams/<profil>.json, vérifié au passage ;
+  kit            catalogues proposés pour un profil d'équipe (v0.6) et pièces de leur kit de base
+   (commit figé, empreinte, skill servi), d'après registry/allowlist.json, vérifié au passage.
 
 Usage : python3 forge_tool.py <sous-commande> --project <dossier> [--plugin-root <dossier>]
   python3 forge_tool.py adopt --project <dossier> --id <catalogue>/<skill> --skill <nom>
    --security "<verdict de l'agent security>" --reviewer APPROUVÉ
   python3 forge_tool.py team --project <dossier> --profile <profil> --size petit|moyen|grand
   python3 forge_tool.py team --project <dossier> --profile liste
+  python3 forge_tool.py kit --project <dossier> --profile <profil> [--languages python,typescript]
 Codes de sortie : 0 = conforme / fait, 1 = problèmes trouvés (check) ou inscription refusée (adopt),
 2 = erreur d'utilisation.
 """
@@ -90,6 +93,16 @@ MISSION_SKILL = ".claude/skills/mission/SKILL.md"
 PRUDENT_ASK = ("Edit", "Write", "MultiEdit", "Bash(git commit", "Bash(git add")
 # Claude Code n'injecte que les 32 premiers skills préchargés d'un sous-agent.
 PRELOAD_LIMIT = 32
+# Catalogues proposés et kit de base (v0.6), section proposed de registry/allowlist.json.
+REGISTRY = ("registry", "allowlist.json")
+PROPOSED_KEYS = frozenset({"id", "type", "url", "commit", "license", "profils", "coche", "proposedBy",
+    "verifiedAt", "verification", "note", "kit"})
+KIT_KEYS = frozenset({"id", "kind", "path", "sha256", "pour"})
+# Seuls types de pièce que forge_quarantine.py sait récupérer et analyser en v0.6.
+KIT_KINDS = ("skill",)
+GITHUB_REPO_RE = re.compile(r"^https://github\.com/[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
+REPO_PATH_RE = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class ForgeError(Exception):
@@ -848,6 +861,147 @@ def team_for_size(data: dict, size: str) -> dict:
         "roles": roles, "skills": list(skills.values())}
 
 
+def kit_piece_problems(piece: object, catalog: str, teams: List[dict], seen: set) -> List[str]:
+    """Écarts d'une pièce du kit de base : provenance figée et place dans les profils d'équipe."""
+    if not isinstance(piece, dict) or set(piece) != KIT_KEYS:
+        return ["catalogue proposé {} : pièce mal formée (clés attendues : {})".format(
+            catalog, ", ".join(sorted(KIT_KEYS)))]
+    ident = piece["id"]
+    label = "catalogue proposé {}, pièce {}".format(catalog, ident)
+    problems = []
+    if not isinstance(ident, str) or not fq.ID_RE.match(ident) or not ident.startswith(catalog + "/"):
+        problems.append("{} : id attendu <{}>/<nom>".format(label, catalog))
+    elif ident in seen:
+        problems.append("{} : id en double".format(label))
+    seen.add(ident)
+    if piece["kind"] not in KIT_KINDS:
+        problems.append("{} : kind « {} » non pris en charge (attendu : {})".format(
+            label, piece["kind"], ", ".join(KIT_KINDS)))
+    path = piece["path"]
+    if not isinstance(path, str) or not REPO_PATH_RE.match(path) \
+            or any(part in (".", "..") for part in path.split("/")):
+        problems.append("{} : chemin invalide dans le dépôt".format(label))
+    if not SHA64_RE.match(str(piece["sha256"])):
+        problems.append("{} : empreinte SHA-256 absente ou invalide".format(label))
+    pour = piece["pour"]
+    layer = pour.get("couche") if isinstance(pour, dict) else None
+    if layer == "metier" and set(pour) == {"couche", "role"}:
+        for team in teams:
+            role = next((r for r in team["roles"] if r["nom"] == pour["role"]), None)
+            if role is None or not role["skills"]["metier"]:
+                problems.append("{} : le profil {} n'a pas de rôle {} avec un skill métier".format(
+                    label, team["id"], pour["role"]))
+    elif layer == "outils" and set(pour) == {"couche", "outil", "langage"} \
+            and isinstance(pour["langage"], str) and SLUG_RE.match(pour["langage"]):
+        for team in teams:
+            if not any(r["skills"]["outils"] and r["skills"]["outils"]["id"] == pour["outil"] for r in team["roles"]):
+                problems.append("{} : le profil {} n'a pas de skill d'outil {}".format(
+                    label, team["id"], pour["outil"]))
+    else:
+        problems.append("{} : pour attendu {{couche: metier, role}} ou {{couche: outils, outil, langage}}".format(label))
+    return problems
+
+
+def registry_problems(data: object, plugin_root: str) -> List[str]:
+    """Écarts de registry/allowlist.json ; liste vide = liste blanche valide."""
+    if not isinstance(data, dict):
+        return ["allowlist.json : objet JSON attendu"]
+    problems = []
+    for key in ("catalogs", "entries"):
+        if not isinstance(data.get(key), list):
+            problems.append("allowlist.json : section {} absente ou invalide".format(key))
+    proposed = data.get("proposed", [])
+    if not isinstance(proposed, list):
+        return problems + ["allowlist.json : section proposed invalide"]
+    approved = [c.get("url") for c in data.get("catalogs") or [] if isinstance(c, dict)]
+    ids, pieces = set(), set()  # type: set, set
+    for catalog in proposed:
+        if not isinstance(catalog, dict) or set(catalog) != PROPOSED_KEYS:
+            problems.append("allowlist.json : catalogue proposé mal formé (clés attendues : {})".format(
+                ", ".join(sorted(PROPOSED_KEYS))))
+            continue
+        ident = catalog["id"]
+        label = "catalogue proposé {}".format(ident)
+        if not isinstance(ident, str) or not SLUG_RE.match(ident) or ident in ids:
+            problems.append("{} : id invalide ou en double".format(label))
+            ident = "?"
+        ids.add(ident)
+        if catalog["type"] != "github-repo" or not isinstance(catalog["url"], str) \
+                or not GITHUB_REPO_RE.match(catalog["url"]):
+            problems.append("{} : attendu un dépôt https://github.com/<propriétaire>/<dépôt>".format(label))
+        # Proposé n'est pas approuvé : seul l'utilisateur fait passer un catalogue dans catalogs.
+        if any(same_repository(catalog["url"], url) for url in approved):
+            problems.append("{} : déjà dans catalogs, il serait approuvé sans l'utilisateur".format(label))
+        if not SHA40_RE.match(str(catalog["commit"])):
+            problems.append("{} : commit figé absent ou invalide (SHA de 40 caractères)".format(label))
+        for key in ("license", "verification", "note"):
+            if not isinstance(catalog[key], str) or not catalog[key].strip():
+                problems.append("{} : {} absent".format(label, key))
+        if not isinstance(catalog["coche"], bool) or catalog["proposedBy"] != "project-forge" \
+                or not DATE_RE.match(str(catalog["verifiedAt"])):
+            problems.append("{} : coche (true/false), proposedBy (project-forge) ou verifiedAt invalide".format(label))
+        teams = []
+        profiles = catalog["profils"]
+        if not isinstance(profiles, list) or not profiles:
+            problems.append("{} : aucun profil d'équipe".format(label))
+            profiles = []
+        for profile in profiles:
+            try:
+                teams.append(load_team(plugin_root, profile))
+            except ForgeError as exc:
+                problems.append("{} : {}".format(label, exc))
+        kit = catalog["kit"]
+        if not isinstance(kit, list):
+            problems.append("{} : kit invalide".format(label))
+            continue
+        targets = set()  # type: set
+        for piece in kit:
+            found = kit_piece_problems(piece, ident, teams, pieces)
+            problems += found
+            if not found:
+                target = tuple(sorted((k, v) for k, v in piece["pour"].items()))
+                if target in targets:
+                    problems.append("{}, pièce {} : même place qu'une autre pièce".format(label, piece["id"]))
+                targets.add(target)
+    return problems
+
+
+def load_registry(plugin_root: str) -> dict:
+    """registry/allowlist.json vérifié ; ForgeError s'il est absent ou invalide."""
+    data = read_json(os.path.join(plugin_root, *REGISTRY))
+    problems = registry_problems(data, plugin_root)
+    if problems:
+        raise ForgeError("; ".join(problems))
+    return data
+
+
+def kit_for(registry: dict, profile: str, languages: Optional[List[str]] = None) -> List[dict]:
+    """Catalogues proposés pour un profil d'équipe, avec les pièces du kit et le skill qu'elles servent.
+
+    languages : langages du projet ([stack.langages]) ; None = tous. Une pièce métier sert le skill
+    metier-<rôle>, une pièce d'outil le skill outils-<outil> (noms de forge_tool.py team).
+    """
+    wanted = None if languages is None else {l.strip().lower() for l in languages if l.strip()}
+    result = []
+    for catalog in registry.get("proposed", []):
+        if profile not in catalog["profils"]:
+            continue
+        pieces = []
+        for piece in catalog["kit"]:
+            pour = piece["pour"]
+            if pour["couche"] == "metier":
+                skill = "metier-" + pour["role"]
+            elif wanted is None or pour["langage"] in wanted:
+                skill = "outils-" + pour["outil"]
+            else:
+                continue
+            pieces.append(dict(piece, skill=skill))
+        result.append({"catalogue": catalog["id"], "url": catalog["url"], "commit": catalog["commit"],
+            "license": catalog["license"], "coche": catalog["coche"], "note": catalog["note"],
+            "verification": catalog["verification"], "pieces": pieces})
+    return result
+
+
 def check_config(project: str, plugin_root: str) -> List[str]:
     """Liste des problèmes de la configuration ; liste vide = conforme."""
     settings = read_json(os.path.join(project, ".claude", "settings.json"))
@@ -870,15 +1024,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             stream.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(prog="forge_tool",
             description="Opérations déterministes de project-forge sur un projet.")
-    parser.add_argument("command", choices=("install-hooks", "lock", "check", "adopt", "team"))
+    parser.add_argument("command", choices=("install-hooks", "lock", "check", "adopt", "team", "kit"))
     parser.add_argument("--project", required=True, help="dossier du projet à configurer")
     parser.add_argument("--plugin-root", default=DEFAULT_PLUGIN_ROOT, help="racine du plugin")
     parser.add_argument("--id", dest="ident", help="adopt : <catalogue>/<skill> en quarantaine")
     parser.add_argument("--skill", help="adopt : nom du skill adapté (.claude/skills/<nom>/)")
     parser.add_argument("--security", help="adopt : verdict de l'agent security")
     parser.add_argument("--reviewer", help="adopt : verdict du reviewer")
-    parser.add_argument("--profile", help="team : profil d'équipe, ou « liste »")
+    parser.add_argument("--profile", help="team : profil d'équipe, ou « liste » ; kit : profil d'équipe")
     parser.add_argument("--size", help="team : petit, moyen ou grand")
+    parser.add_argument("--languages", help="kit : langages du projet, séparés par des virgules (défaut : tous)")
     args = parser.parse_args(argv)
     try:
         project = project_dir(args.project)
@@ -899,6 +1054,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                     print("{} : {} (types : {})".format(ident, data["titre"], ", ".join(data["types"])))
                 return 0
             print(json.dumps(team_for_size(load_team(plugin_root, args.profile), args.size or ""),
+                ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "kit":
+            load_team(plugin_root, args.profile)
+            languages = None if args.languages is None else args.languages.split(",")
+            print(json.dumps(kit_for(load_registry(plugin_root), args.profile, languages),
                 ensure_ascii=False, indent=2))
             return 0
         if args.command == "install-hooks":

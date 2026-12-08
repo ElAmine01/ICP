@@ -64,6 +64,8 @@ Si vous l'acceptez pendant l'entretien (`[autonomie.skills_externes]` = ask) et 
 4. L'agent `security` (opus) relit le skill, en priorité les passages que SkillSpector n'a pas pu vérifier.
 5. Le skill est **réécrit** pour votre projet par `generator`, relu par `reviewer`, puis inscrit dans `forge.lock.json` par `forge_tool.py adopt` après votre accord.
 
+**Catalogue proposé (v0.6)** : pour un projet logiciel, l'entretien propose [ECC](https://github.com/affaan-m/ECC) (MIT) déjà coché ; décochez-le si vous n'en voulez pas. Gardé, il apporte un **kit de base** (façon de coder, relecture, architecture, et une pièce par langage : Python, TypeScript, Go, Rust, Java), figé à un commit et à une empreinte SHA-256 dans `registry/allowlist.json` : `research` le propose en premier, et chaque pièce passe quand même par tout le circuit ci-dessus.
+
 **Prérequis** : SkillSpector installé et dans le `PATH`, par exemple `uv tool install --python 3.13 git+https://github.com/NVIDIA/skillspector.git` (ou un venv Python 3.12+). La passe LLM utilise le binaire `claude` de Claude Code, déjà présent si vous utilisez le plugin. Sans eux, aucun skill externe n'est ajouté ; le reste de `init` fonctionne normalement.
 
 ### Mémoire et audit (v0.5)
@@ -149,10 +151,10 @@ project-forge/
 │   ├── model-router.sh
 │   ├── fetch-allowlist.sh
 │   └── lib/   # logique Python des hooks
-├── scripts/forge_tool.py    # install-hooks, lock, check (opérations déterministes)
+├── scripts/forge_tool.py    # install-hooks, lock, check, adopt, team, kit (opérations déterministes)
 ├── scripts/forge_quarantine.py  # skills externes : fetch au commit figé, scan, clean
 ├── scripts/forge_lessons.py  # seule porte d'écriture de .claude/lessons.md (v0.5)
-├── registry/allowlist.json
+├── registry/allowlist.json  # sources autorisées ; catalogues proposés et kit de base (v0.6)
 ├── tests/
 ├── .github/workflows/
 ├── VISION.md
