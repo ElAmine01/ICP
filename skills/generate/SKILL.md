@@ -37,7 +37,7 @@ allowed-tools: Read, Grep, Glob
 | `.claude/hooks/` | `forge_tool.py install-hooks` | copie exacte des hooks du plugin |
 | `.claude/forge.lock.json` | `forge_tool.py lock` | inventaire et empreintes SHA-256 |
 
-Les skills externes ne sont pas récupérés ici : c'est le rôle du skill `research`. `generate` intervient seulement pour les **adapter** (section « Adapter un skill externe »).
+Les skills externes ne sont pas récupérés ici : c'est le rôle du skill `research`. `generate` intervient seulement pour les **adapter** (section « Adapter une pièce externe »).
 
 ## Déroulé
 
@@ -108,13 +108,13 @@ Avec les deux (plugin activé et hooks copiés), chaque action est contrôlée d
 
 **Fusion avec un `settings.json` existant.** Garder toutes les clés et règles de l'utilisateur ; ajouter les règles calculées ; si une règle de l'utilisateur contredit une règle fixe (par exemple `allow` sur `Bash(git push --force*)`), ne pas la supprimer d'office : la signaler et demander. Le JSON produit doit rester valide.
 
-## Adapter un skill externe
+## Adapter une pièce externe
 
-Appelé par le skill `research` (étape 7), après l'analyse automatique et l'agent `security`, et avec l'accord de l'utilisateur.
+Appelé par le skill `research` (étape 7), après l'analyse automatique et l'agent `security`, et avec l'accord de l'utilisateur. La pièce est un skill, ou depuis la v0.6 un agent, une règle ou une méthode (champ `kind` de `manifest.json`).
 
-1. Lancer l'agent `project-forge:generator` en **mode adaptation** avec : le dossier `.claude/forge-quarantine/<catalogue>--<skill>/`, le rapport de `security`, le nom du skill à écrire, `.claude/profile.md` et le résumé de l'analyse.
-2. Le skill est **réécrit** dans `.claude/skills/<nom>/SKILL.md` : vraies commandes du projet, permissions minimales, rien de la liste « à ne pas reprendre ».
-3. Rendre la main à `research` : relecture par le `reviewer`, accord de l'utilisateur, puis `forge_tool.py adopt` (jamais `lock` seul pour un skill adapté : il l'inscrirait comme « généré »).
+1. Lancer l'agent `project-forge:generator` en **mode adaptation** avec : le dossier `.claude/forge-quarantine/<catalogue>--<pièce>/`, le rapport de `security`, le type et le nom de la pièce à écrire, `.claude/profile.md` et le résumé de l'analyse.
+2. La pièce est **réécrite** à sa place : `.claude/skills/<nom>/SKILL.md` (skill, méthode), `.claude/agents/<nom>.md` (agent) ou `.claude/rules/<nom>.md` (règle) ; vraies commandes du projet, permissions minimales, rien de la liste « à ne pas reprendre ».
+3. Rendre la main à `research` : relecture par le `reviewer`, accord de l'utilisateur, puis `forge_tool.py adopt --kind <type>` (jamais `lock` seul pour une pièce adaptée : il l'inscrirait comme « générée »).
 
 ## Règles
 
@@ -130,4 +130,4 @@ Appelé par le skill `research` (étape 7), après l'analyse automatique et l'ag
 - Modifier un `.claude/lessons.md` existant.
 - Écrire dans `.claude/hooks/` autrement que par `forge_tool.py install-hooks`.
 - Écrire `.claude/forge.lock.json` à la main.
-- Récupérer ou installer un skill externe hors du skill `research`, ou inscrire un skill adapté autrement que par `forge_tool.py adopt`.
+- Récupérer ou installer une pièce externe hors du skill `research`, ou inscrire une pièce adaptée autrement que par `forge_tool.py adopt`.

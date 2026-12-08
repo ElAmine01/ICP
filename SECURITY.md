@@ -86,6 +86,8 @@ Soyons clairs sur les limites :
 
 30. **Le catalogue proposé (v0.6) est un choix par défaut de project-forge, pas une garantie.** (a) Le coché par défaut pousse à accepter : lisez la ligne avant de valider l'entretien. (b) La vérification faite à la publication du kit est celle du **filet** de project-forge (aucun constat bloquant, quelques constats « à surveiller ») et une lecture ; SkillSpector n'y a pas été lancé. Dans votre projet, chaque pièce repasse de toute façon par les deux passes de SkillSpector, l'agent `security`, l'adaptation, `reviewer` et votre accord. (c) L'empreinte garantit que vous recevez le texte vérifié, pas que ce texte est sans défaut. (d) Le commit est figé dans `registry/allowlist.json` : une correction publiée depuis par l'auteur n'est pas prise tant que project-forge ne met pas à jour son kit.
 
+31. **Agents, règles et méthodes externes (v0.6) passent par un circuit pensé pour les skills.** (a) SkillSpector annonce l'analyse d'un fichier `.md` seul, mais sa documentation ne dit pas comment il juge un agent ou une règle de Claude Code : s'il échoue ou rend un rapport incomplet, la pièce est bloquée (échec fermé), et ses règles restent écrites pour des skills. (b) Une règle adaptée est chargée à chaque session, et un agent adapté peut recevoir des outils : leur version adaptée passe par `forge_tool.py check` (modèle, outils, justification) et `reviewer`, mais une consigne trompeuse rédigée en langage ordinaire peut passer (limite 18). Relisez-les avant votre accord.
+
 ## 5. Signaler une vulnérabilité
 
 - **Ne publiez pas** de détails exploitables dans une issue publique.
