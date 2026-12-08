@@ -52,6 +52,7 @@ Chaque agent n'a que les outils dont il a besoin :
 | `security` | opus | `Read`, `Grep`, `Glob` | cherche les injections de prompt dans un skill externe en quarantaine |
 | `generator` | sonnet | `Read`, `Write`, `Edit` | écrit la configuration validée ; ni `Bash` ni réseau |
 | `reviewer` | sonnet | `Read`, `Grep`, `Glob` | relit la configuration générée |
+| `advisor` | opus | `Read`, `Grep`, `Glob` | examine le projet et le plan avant validation, propose des axes d'amélioration justifiés |
 
 Le choix des modèles est expliqué en section 6.
 
@@ -181,6 +182,7 @@ Claude principal : orchestrateur (skill init), modèle choisi par l'utilisateur
  ├─ scout      haiku   WebFetch, Read     métadonnées des catalogues, résumé d'un skill figé
  ├─ researcher sonnet  WebSearch, WebFetch, Read   recherche de domaine, dossier de domaine (v0.6)
  ├─ security   opus    Read, Grep, Glob          détection d'injections dans un skill en quarantaine
+ ├─ advisor    opus    Read, Grep, Glob          conseil sur le projet et le plan, avant validation (v0.6)
  ├─ generator  sonnet  Read, Write, Edit  écriture de la configuration validée
  └─ reviewer   sonnet  Read, Grep, Glob          relecture avant validation
 ```
@@ -245,7 +247,11 @@ Les autres sont **composés sur mesure pour chaque projet** par `init`, d'après
 | **Vidéo avec Blender** | scénariste, artiste 3D (serveur MCP Blender), animateur, monteur, relecteur (rythme, cohérence) |
 | **Rétro-ingénierie** | analyste binaire (opus : il lit un contenu potentiellement hostile ; serveur MCP Ghidra ou radare2 en lecture seule), explorateur, rédacteur de documentation, développeur d'outils, vérificateur |
 
-L'équipe composée est une donnée JSON : pour chaque rôle, nom, modèle, mission, outils, skills (métier, outils), serveur MCP prévu, rôle de vérification ou non, lecture de contenu hostile ou non. `init` la fait vérifier par `forge_tool.py team` avant de la proposer dans le plan, et de nouveau si l'utilisateur la modifie ; l'outil refuse une équipe mal formée : modèle `inherit`, outil `Agent` ou réseau, `Bash` non restreint (seul `Bash:commandes` est admis, remplacé par les commandes réelles du projet), rôle de vérification qui écrit, rôle exposé à un contenu hostile qui n'est pas en opus ou qui écrit, nom pris par le chef ou un agent du plugin, équipe sans rôle de vérification ou sans rôle qui produit.
+**On part des livrables, pas des métiers.** `init` liste d'abord ce que le projet doit produire (code, données, modèles 3D, sons, cartes, rendus, documentation…) et, pour chaque livrable, l'outil qui le produit, le rôle qui le produit et le rôle qui le vérifie ; les rôles découlent de cette grille. Un rôle qui écrit sans livrable, ou qui vérifie sans livrable à vérifier, est refusé ; un rôle en lecture seule qui ne vérifie pas (inventaire, analyse d'un contenu hostile) est un rôle d'appui.
+
+**Un conseiller avant la validation.** Pour tout projet, nouveau ou existant, l'agent `advisor` (opus, lecture seule) examine le projet et le plan préparé : livrables manquants, outil inadapté (des modèles 3D pour Roblox se font mieux dans Blender), rôle manquant ou en trop, outillage de qualité (formatage, tests, CI, Git LFS pour les assets), risques et ce que l'équipe ne pourra pas faire. Chaque axe s'appuie sur un constat. L'utilisateur choisit : un axe sur le plan le modifie (l'équipe est revérifiée), un axe sur le projet lui-même devient une **première mission**, écrite dans `CLAUDE.md` et confiée plus tard à l'équipe par `/mission` (project-forge ne produit pas le projet).
+
+L'équipe composée est une donnée JSON : pour chaque rôle, nom, modèle, mission, outils, skills (métier, outils), serveur MCP prévu, rôle de vérification ou non, lecture de contenu hostile ou non. `init` la fait vérifier par `forge_tool.py team` avant de la proposer dans le plan, et de nouveau si l'utilisateur la modifie ; l'outil refuse une équipe mal formée : modèle `inherit`, outil `Agent` ou réseau, `Bash` non restreint (seul `Bash:commandes` est admis, remplacé par les commandes réelles du projet), rôle de vérification qui écrit, rôle exposé à un contenu hostile qui n'est pas en opus ou qui écrit, nom pris par le chef ou un agent du plugin, équipe sans rôle de vérification ou sans rôle qui produit, livrable sans outil, sans producteur ou sans vérificateur, rôle sans livrable.
 
 **L'équipe est complète dès le départ**, quelle que soit la taille du projet : tous les rôles composés sont installés, dont toujours au moins un rôle qui produit et un rôle qui vérifie, puisque le chef ne produit pas. C'est le chef qui choisit, mission par mission, les rôles à déployer : un rôle installé mais inutilisé ne consomme rien, alors qu'un rôle manquant obligerait à relancer la configuration quand le projet grandit. (Jusqu'à la 0.6.0, une question `[equipe.taille]` réduisait l'équipe d'un petit projet ; elle a été retirée.) Un exécutant spécialisé par zone dans un monorepo reste à concevoir.
 

@@ -569,7 +569,15 @@ EXAMPLE_TEAM = {'titre': 'Rétro-ingénierie',
             'skills': {'metier': "vérification de preuves d'analyse", 'outils': None},
             'mcp': None,
             'verifie': True,
-            'contenu_hostile': False}]}
+            'contenu_hostile': False}],
+ 'livrables': [{'nom': "documentation de l'analyse",
+                'outil': 'Markdown',
+                'produit_par': ['redacteur'],
+                'verifie_par': ['verificateur']},
+               {'nom': "outils d'analyse",
+                'outil': 'Python, scripts du désassembleur',
+                'produit_par': ['developpeur-outils'],
+                'verifie_par': ['verificateur']}]}
 
 
 def example_team():
@@ -594,7 +602,8 @@ class TeamTest(unittest.TestCase):
         names = [r["nom"] for r in team["roles"]]
         self.assertEqual(names, ["analyste-binaire", "explorateur", "redacteur", "developpeur-outils", "verificateur"])
         self.assertNotIn("profil", team)
-        self.assertEqual(sorted(team), ["fini", "roles", "skills", "titre"])
+        self.assertEqual(sorted(team), ["fini", "livrables", "roles", "skills", "titre"])
+        self.assertEqual([l["nom"] for l in team["livrables"]], ["documentation de l'analyse", "outils d'analyse"])
         analyst = team["roles"][0]
         self.assertEqual((analyst["modele"], analyst["outils"]), ("opus", ["Read", "Grep", "Glob"]))
         self.assertEqual(analyst["skills"], ["conventions-projet", "metier-analyste-binaire", "outils-desassembleur"])
@@ -607,6 +616,23 @@ class TeamTest(unittest.TestCase):
         def changed(index, **values):
             data = json.loads(json.dumps(base))
             data["roles"][index].update(values)
+            return data
+        def deliverable(index, **values):
+            data = json.loads(json.dumps(base))
+            data["livrables"][index].update(values)
+            return data
+        def extra_deliverable(**values):
+            data = json.loads(json.dumps(base))
+            data["livrables"].append(dict({"nom": "autre", "outil": "Markdown", "produit_par": ["redacteur"],
+                "verifie_par": ["verificateur"]}, **values))
+            return data
+        def idle_writer():
+            data = json.loads(json.dumps(base))
+            data["roles"].append(dict(data["roles"][2], nom="traducteur"))
+            return data
+        def idle_verifier():
+            data = json.loads(json.dumps(base))
+            data["roles"].append(dict(data["roles"][4], nom="second-verificateur"))
             return data
         def without_producers():
             data = changed(2, outils=["Read", "Grep", "Glob"])
@@ -624,6 +650,7 @@ class TeamTest(unittest.TestCase):
             ("hostile-commande", changed(0, outils=["Read", "Bash:commandes"])),
             ("verificateur-ecrit", changed(4, outils=["Read", "Edit"])),
             ("nom-reserve", changed(1, nom="scout")),
+            ("nom-conseiller", changed(1, nom="advisor")),
             ("nom-chef", changed(1, nom="chef-de-projet")),
             ("nom-invalide", changed(1, nom="../x")),
             ("nom-double", changed(1, nom="redacteur")),
@@ -639,6 +666,25 @@ class TeamTest(unittest.TestCase):
             ("sans-fini", dict(base, fini="")),
             ("sans-roles", dict(base, roles=[])),
             ("liste", [base]),
+            ("sans-livrables", {k: v for k, v in base.items() if k != "livrables"}),
+            ("livrables-vides", dict(base, livrables=[])),
+            ("livrables-objet", dict(base, livrables={})),
+            ("livrable-sans-nom", deliverable(0, nom=" ")),
+            ("livrable-sans-outil", deliverable(0, outil="")),
+            ("livrable-cle-en-trop", deliverable(0, format="md")),
+            ("livrable-double", extra_deliverable(nom="Documentation de l'analyse")),
+            ("livrable-producteur-texte", deliverable(0, produit_par="redacteur")),
+            ("livrable-sans-producteur", deliverable(0, produit_par=[])),
+            ("livrable-producteur-inconnu", deliverable(0, produit_par=["redacteur", "fantome"])),
+            ("livrable-producteur-lecteur", deliverable(0, produit_par=["explorateur"])),
+            ("livrable-producteur-verificateur", deliverable(0, produit_par=["verificateur"])),
+            ("livrable-sans-verificateur", deliverable(0, verifie_par=[])),
+            ("livrable-verifie-par-producteur", deliverable(0, verifie_par=["redacteur"])),
+            ("livrable-verifie-par-appui", deliverable(0, verifie_par=["analyste-binaire"])),
+            ("livrable-role-double", deliverable(0, verifie_par=["verificateur", "verificateur"])),
+            ("redacteur-sans-livrable", deliverable(0, produit_par=["developpeur-outils"])),
+            ("producteur-inutile", idle_writer()),
+            ("verificateur-inutile", idle_verifier()),
         ]
         for label, data in cases:
             with self.subTest(cas=label):

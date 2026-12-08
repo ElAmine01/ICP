@@ -569,7 +569,15 @@
 3|'skills': {'metier': "vérification de preuves d'analyse", 'outils': None},
 3|'mcp': None,
 3|'verifie': True,
-3|'contenu_hostile': False}]}
+3|'contenu_hostile': False}],
+0| 'livrables': [{'nom': "documentation de l'analyse",
+4|'outil': 'Markdown',
+4|'produit_par': ['redacteur'],
+4|'verifie_par': ['verificateur']},
+3|   {'nom': "outils d'analyse",
+4|'outil': 'Python, scripts du désassembleur',
+4|'produit_par': ['developpeur-outils'],
+4|'verifie_par': ['verificateur']}]}
 0|
 0|
 0|def example_team():
@@ -594,7 +602,8 @@
 2|names = [r["nom"] for r in team["roles"]]
 2|self.assertEqual(names, ["analyste-binaire", "explorateur", "redacteur", "developpeur-outils", "verificateur"])
 2|self.assertNotIn("profil", team)
-2|self.assertEqual(sorted(team), ["fini", "roles", "skills", "titre"])
+2|self.assertEqual(sorted(team), ["fini", "livrables", "roles", "skills", "titre"])
+2|self.assertEqual([l["nom"] for l in team["livrables"]], ["documentation de l'analyse", "outils d'analyse"])
 2|analyst = team["roles"][0]
 2|self.assertEqual((analyst["modele"], analyst["outils"]), ("opus", ["Read", "Grep", "Glob"]))
 2|self.assertEqual(analyst["skills"], ["conventions-projet", "metier-analyste-binaire", "outils-desassembleur"])
@@ -607,6 +616,23 @@
 2|def changed(index, **values):
 3|data = json.loads(json.dumps(base))
 3|data["roles"][index].update(values)
+3|return data
+2|def deliverable(index, **values):
+3|data = json.loads(json.dumps(base))
+3|data["livrables"][index].update(values)
+3|return data
+2|def extra_deliverable(**values):
+3|data = json.loads(json.dumps(base))
+3|data["livrables"].append(dict({"nom": "autre", "outil": "Markdown", "produit_par": ["redacteur"],
+4|"verifie_par": ["verificateur"]}, **values))
+3|return data
+2|def idle_writer():
+3|data = json.loads(json.dumps(base))
+3|data["roles"].append(dict(data["roles"][2], nom="traducteur"))
+3|return data
+2|def idle_verifier():
+3|data = json.loads(json.dumps(base))
+3|data["roles"].append(dict(data["roles"][4], nom="second-verificateur"))
 3|return data
 2|def without_producers():
 3|data = changed(2, outils=["Read", "Grep", "Glob"])
@@ -624,6 +650,7 @@
 3|("hostile-commande", changed(0, outils=["Read", "Bash:commandes"])),
 3|("verificateur-ecrit", changed(4, outils=["Read", "Edit"])),
 3|("nom-reserve", changed(1, nom="scout")),
+3|("nom-conseiller", changed(1, nom="advisor")),
 3|("nom-chef", changed(1, nom="chef-de-projet")),
 3|("nom-invalide", changed(1, nom="../x")),
 3|("nom-double", changed(1, nom="redacteur")),
@@ -639,6 +666,25 @@
 3|("sans-fini", dict(base, fini="")),
 3|("sans-roles", dict(base, roles=[])),
 3|("liste", [base]),
+3|("sans-livrables", {k: v for k, v in base.items() if k != "livrables"}),
+3|("livrables-vides", dict(base, livrables=[])),
+3|("livrables-objet", dict(base, livrables={})),
+3|("livrable-sans-nom", deliverable(0, nom=" ")),
+3|("livrable-sans-outil", deliverable(0, outil="")),
+3|("livrable-cle-en-trop", deliverable(0, format="md")),
+3|("livrable-double", extra_deliverable(nom="Documentation de l'analyse")),
+3|("livrable-producteur-texte", deliverable(0, produit_par="redacteur")),
+3|("livrable-sans-producteur", deliverable(0, produit_par=[])),
+3|("livrable-producteur-inconnu", deliverable(0, produit_par=["redacteur", "fantome"])),
+3|("livrable-producteur-lecteur", deliverable(0, produit_par=["explorateur"])),
+3|("livrable-producteur-verificateur", deliverable(0, produit_par=["verificateur"])),
+3|("livrable-sans-verificateur", deliverable(0, verifie_par=[])),
+3|("livrable-verifie-par-producteur", deliverable(0, verifie_par=["redacteur"])),
+3|("livrable-verifie-par-appui", deliverable(0, verifie_par=["analyste-binaire"])),
+3|("livrable-role-double", deliverable(0, verifie_par=["verificateur", "verificateur"])),
+3|("redacteur-sans-livrable", deliverable(0, produit_par=["developpeur-outils"])),
+3|("producteur-inutile", idle_writer()),
+3|("verificateur-inutile", idle_verifier()),
 2|]
 2|for label, data in cases:
 3|with self.subTest(cas=label):
