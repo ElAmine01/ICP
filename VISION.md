@@ -138,6 +138,24 @@ Le type de projet est d'abord déduit de l'analyse, puis confirmé dans l'entret
 2. **Le dépôt de référence du domaine.** `researcher` cherche ce qui fait référence *aujourd'hui* (dépôts les plus suivis, téléchargements, articles récents), par une recherche approfondie et non par la mémoire du modèle, qui ignore ce qui est apparu après sa date de connaissances. La popularité sert ici à découvrir, jamais à faire confiance (section 4, règle 1).
 3. **Les briques manquantes**, seulement pour les rôles que les deux premières étapes ne couvrent pas.
 
+**Où chercher le dépôt de référence.** Cinq méthodes ont été comparées sur la rétro-ingénierie (décembre 2026), avec REA (environ 490 000 étoiles) comme cible :
+
+| Méthode | REA trouvé ? | Raison |
+|---|---|---|
+| Mots du domaine (`reverse engineering`), tri par étoiles | non | la recherche GitHub ne rapproche pas les variantes d'un mot : « engineering » ne trouve pas « engineer » ; les premiers résultats sont les outils classiques (Ghidra, x64dbg), pas des pièces pour Claude |
+| Mots du domaine + « agent », tri par étoiles | non | ne ramène que des petits dépôts |
+| Sujet GitHub du domaine (`reverse-engineering`), tri par étoiles | non | REA ne porte pas ce sujet |
+| Registre officiel des serveurs MCP | non | recherche sur le nom seulement, sans signal de popularité : trop de bruit |
+| **Sujet de l'écosystème des agents (`agent-skills`), tri par étoiles** | **oui, 1er** | une pièce pour Claude se range parmi les outils pour agents, pas parmi les outils de son domaine |
+
+`researcher` cherche donc dans cet ordre :
+
+- **l'écosystème des agents** : l'API de recherche de GitHub (lecture seule) sur les sujets `agent-skills`, `claude-code` et `mcp`, triés par étoiles, croisés avec **plusieurs variantes** des mots du domaine (« engineer » et « engineering », abréviations, verbes du métier : *decompile*, *binary*) ; plus les dépôts **créés récemment** qui montent vite ;
+- **le web, en recherche approfondie** (articles, guides, listes « awesome »), pour recouper : un dépôt cité par plusieurs articles récents et indépendants est un candidat sérieux à la référence ;
+- **les mots et sujets du domaine seuls**, en dernier, pour les outils que les pièces du domaine piloteront (un serveur MCP Ghidra suppose Ghidra).
+
+Les réseaux sociaux (X/Twitter et autres) ne sont **pas une source directe** : accès réservé aux comptes et aux API payantes, et c'est la source la plus facile à manipuler (faux engouement, comptes achetés). Ce qui y fait parler de soi finit dans des articles, que la recherche web capte.
+
 Pour chaque candidat retenu, le dossier de domaine indique :
 
 - **sa source officielle**, confrontée aux imitations : un dépôt connu a souvent des copies ou des regroupements tiers sous un nom voisin (REA désigne lui-même ses sources légitimes : son dépôt, son site et son paquet npm) ;
