@@ -17,10 +17,6 @@
         "Write",
         "Edit"
       ],
-      "tailles": [
-        "moyen",
-        "grand"
-      ],
       "skills": {
         "metier": "conception de jeu (game design)",
         "outils": null
@@ -40,11 +36,6 @@
         "Write",
         "Edit",
         "Bash:commandes"
-      ],
-      "tailles": [
-        "petit",
-        "moyen",
-        "grand"
       ],
       "skills": {
         "metier": "façon de coder en Luau pour Roblox",
@@ -68,10 +59,6 @@
         "Write",
         "Edit"
       ],
-      "tailles": [
-        "moyen",
-        "grand"
-      ],
       "skills": {
         "metier": "conception de niveaux",
         "outils": null
@@ -92,11 +79,6 @@
         "Grep",
         "Glob",
         "Bash:commandes"
-      ],
-      "tailles": [
-        "petit",
-        "moyen",
-        "grand"
       ],
       "skills": {
         "metier": "test de gameplay",

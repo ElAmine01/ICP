@@ -15,11 +15,6 @@
         "Grep",
         "Glob"
       ],
-      "tailles": [
-        "petit",
-        "moyen",
-        "grand"
-      ],
       "skills": {
         "metier": "méthode d'analyse de binaires",
         "outils": {
@@ -43,9 +38,6 @@
         "Grep",
         "Glob"
       ],
-      "tailles": [
-        "grand"
-      ],
       "skills": {
         "metier": null,
         "outils": null
@@ -64,11 +56,6 @@
         "Glob",
         "Write",
         "Edit"
-      ],
-      "tailles": [
-        "petit",
-        "moyen",
-        "grand"
       ],
       "skills": {
         "metier": "rédaction de rapport d'analyse",
@@ -90,10 +77,6 @@
         "Edit",
         "Bash:commandes"
       ],
-      "tailles": [
-        "moyen",
-        "grand"
-      ],
       "skills": {
         "metier": "façon de coder des outils d'analyse",
         "outils": {
@@ -113,11 +96,6 @@
         "Read",
         "Grep",
         "Glob"
-      ],
-      "tailles": [
-        "petit",
-        "moyen",
-        "grand"
       ],
       "skills": {
         "metier": "vérification de preuves d'analyse",

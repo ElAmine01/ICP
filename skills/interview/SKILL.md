@@ -36,7 +36,7 @@ Lis `questions.md` en entier avant de commencer : ses règles s'appliquent en pl
 3. **Demander** par groupes de 3 à 5 questions, dans l'ordre des sections de `questions.md`. Proposer les choix prévus ; accepter une réponse libre et « je ne sais pas » (→ `non renseigné`, ou le défaut prévu en section 4).
    - Section 4 (autonomie) : présenter d'abord le tableau des quatre niveaux ; les lignes *libre* et *irréversible* sont fixes et ne se demandent pas.
    - Section 1 bis (domaine) : `[domaine.recherche]` toujours ; « je ne sais pas » vaut **non**. Les références et les outils seulement si la réponse est oui.
-   - Section 1 ter (équipe) : proposer le profil qui correspond à `[projet.type]`, puis la taille ; « je ne sais pas » vaut **aucune** équipe pour le profil, **petit** pour la taille.
+   - Section 1 ter (équipe) : proposer le profil qui correspond à `[projet.type]`, avec tous ses rôles ; « je ne sais pas » vaut **aucune** équipe.
    - Section 5 (catalogues) : seulement si `[autonomie.skills_externes]` vaut `ask`. Les catalogues proposés pour le profil d'équipe (`forge_tool.py kit`) sont présentés déjà cochés ; ne garder que ceux que l'utilisateur garde.
 4. **Confirmer.** Récapituler toutes les réponses dans un tableau `Id | Réponse | Source`, lister les `non renseigné`, et demander une validation explicite. Corriger ce que l'utilisateur modifie, puis redemander validation.
 5. **Enregistrer** les réponses validées dans `.claude/profile.md` (créer `.claude/` si besoin), au format exact du modèle `profile.md` :
