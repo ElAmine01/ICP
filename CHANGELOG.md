@@ -8,6 +8,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 Prochaine version : **v0.6.0** (voir la feuille de route).
 
+### Modifié
+
+- `VISION.md` : project-forge devient **général** (application, jeu Roblox, rétro-ingénierie, vidéo avec Blender…). Nouvelle **recherche de domaine** (section 5) : agent `researcher` qui découvre les dépôts existants (serveurs MCP, skills, agents, méthodes) et produit un dossier de domaine ; l'utilisateur choisit ce qui devient un catalogue. L'équipe de développement devient **l'équipe du projet** (section 7) : profils de départ par domaine, critère de « fini » par domaine, zone de contenu hostile (échantillons jamais exécutés). Pièces de **texte** (réécrites) et **programmes** (serveurs MCP : installés tels quels, version figée, auteur vérifié, accord à tous les niveaux d'autonomie). Feuille de route : v0.6 (équipe du projet), v0.7 (serveurs MCP).
+
 ## [0.5.0] — 2026-12-07
 
 **Une mémoire protégée et un audit** : les leçons tirées de vos corrections et des échecs constatés n'entrent dans `.claude/lessons.md` que par `forge_lessons.py`, avec votre accord ; chaque blocage des hooks est consigné dans un journal local ; `/project-forge:audit` relit la configuration, trie les leçons et propose des corrections sans rien appliquer seul.
@@ -176,7 +180,8 @@ Prochaine version : **v0.6.0** (voir la feuille de route).
 
 ## Feuille de route
 
-- **0.6.0** — équipe de développement : rôles spécialisés et leurs skills préchargés, skill `chef-de-projet` et commande `/mission`, profils d'équipe par type de projet, niveaux d'autonomie, catalogue ECC proposé par défaut (voir `VISION.md`, section 7).
+- **0.6.0** — équipe du projet : recherche de domaine (agent `researcher`, dossier de domaine), profils d'équipe par domaine (logiciel, jeu, vidéo, rétro-ingénierie…), rôles spécialisés et leurs skills préchargés, skill `chef-de-projet` et commande `/mission`, critère de « fini » par domaine, niveaux d'autonomie, catalogue ECC proposé par défaut pour le logiciel et kit de base (voir `VISION.md`, sections 5 et 7).
+- **0.7.0** — serveurs MCP (`kind: mcp-server` : version figée, auteur vérifié, analyse, accord), attribution par rôle, zone de contenu hostile du domaine et hooks associés.
 
 [Non publié]: https://github.com/ElAmine01/ICP/compare/v0.5.0...HEAD
 [0.5.0]: https://github.com/ElAmine01/ICP/releases/tag/v0.5.0
