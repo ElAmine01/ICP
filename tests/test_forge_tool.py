@@ -547,5 +547,77 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(bad.returncode, 2)
 
 
+MISSION = ("---\nname: mission\ndescription: Chef de projet de l'équipe.\nallowed-tools: Read, Grep, Glob\n"
+            "disable-model-invocation: true\n---\n"
+            "<!-- project-forge: source = profil d'équipe : application, petit -->\n# Mission\n\n"
+            "## L'équipe\n\n| Rôle | Modèle | Mission | Vérifie |\n|---|---|---|---|\n"
+            "| `test-runner` | haiku | Lance les tests. | oui |\n\n## Déroulé\n\n| `pas-un-role` | x |\n")
+PRUDENT = "| [equipe.autonomie] | Niveau d'autonomie | prudent | entretien |\n"
+
+
+class MissionTest(ProjectCase):
+    """Skill du chef de projet (/mission) et niveau d'autonomie (v0.6)."""
+    
+    edit_perms = CheckTest.edit_perms
+    
+    def test_mission_roles(self):
+        self.assertEqual(ft.mission_roles(MISSION), ["test-runner"])
+    
+    def test_conforming_mission(self):
+        self.write(".claude/skills/mission/SKILL.md", MISSION)
+        self.configure()
+        self.assertEqual(self.problems(), [])
+    
+    def test_detects(self):
+        cases = [
+            ("lancable-par-claude", MISSION.replace("disable-model-invocation: true\n", ""),
+                "disable-model-invocation: true obligatoire"),
+            ("drapeau-faux", MISSION.replace("disable-model-invocation: true", "disable-model-invocation: false"),
+                "disable-model-invocation: true obligatoire"),
+            ("role-sans-agent", MISSION.replace("`test-runner`", "`developpeur`"), "sans agent"),
+            ("role-reserve", MISSION.replace("`test-runner`", "`scout`"), "invalide ou réservé"),
+            ("role-chemin", MISSION.replace("`test-runner`", "`../../x`"), "invalide ou réservé"),
+            ("equipe-vide", MISSION.replace("| `test-runner` | haiku | Lance les tests. | oui |\n", ""),
+                "vide ou absente"),
+        ]
+        for label, text, fragment in cases:
+            with self.subTest(cas=label):
+                self.setUp()
+                self.write(".claude/skills/mission/SKILL.md", text)
+                self.configure()
+                self.assertProblem(fragment)
+    
+    def test_prudent_autonomy(self):
+        self.write(".claude/profile.md", PROFILE + PRUDENT)
+        self.configure()
+        self.assertEqual(self.problems(), [])
+        cases = [
+            ("edit", lambda: self.edit_perms("allow", add="Edit"), "« Edit »"),
+            ("write", lambda: self.edit_perms("allow", add="Write"), "« Write »"),
+            ("commit", lambda: self.edit_perms("allow", add="Bash(git commit *)"), "git commit"),
+            ("accept-edits", lambda: self.edit_perms("defaultMode", value="acceptEdits"), "acceptEdits"),
+        ]
+        for label, change, fragment in cases:
+            with self.subTest(cas=label):
+                self.setUp()
+                self.write(".claude/profile.md", PROFILE + PRUDENT)
+                self.configure()
+                change()
+                self.assertProblem(fragment)
+    
+    def test_equipe_autonomy_allows_edits(self):
+        self.write(".claude/profile.md", PROFILE + PRUDENT.replace("prudent", "equipe"))
+        self.configure()
+        self.edit_perms("allow", add="Edit")
+        self.assertFalse([p for p in self.problems() if "autonomie" in p])
+    
+    def test_shipped_template(self):
+        text = ft.read_text(os.path.join(ROOT, "skills/generate/templates/mission.md")).split("-->", 1)[1]
+        meta = ft.frontmatter(text.lstrip("\n"))
+        self.assertEqual((meta["name"], meta["disable-model-invocation"]), ("mission", "true"))
+        self.assertEqual(meta["allowed-tools"], "Read, Grep, Glob")
+        self.assertIn("Trois tentatives au plus", text)
+
+
 if __name__ == "__main__":
     unittest.main()

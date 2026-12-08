@@ -85,6 +85,9 @@
 2|"scout", "security", "researcher"})
 0|SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
 0|CONVENTIONS_SKILL = "conventions-projet"
+0|MISSION_SKILL = ".claude/skills/mission/SKILL.md"
+0|# Actions qu'un niveau d'autonomie « prudent » soumet toujours à l'utilisateur.
+0|PRUDENT_ASK = ("Edit", "Write", "MultiEdit", "Bash(git commit", "Bash(git add")
 0|# Claude Code n'injecte que les 32 premiers skills préchargés d'un sous-agent.
 0|PRELOAD_LIMIT = 32
 0|
@@ -662,6 +665,59 @@
 1|return problems
 0|
 0|
+0|def mission_roles(text: str) -> List[str]:
+1|"""Rôles de la table « ## L'équipe » du skill mission : lignes | `<nom>` | … |."""
+1|roles, inside = [], False  # type: List[str], bool
+1|for line in text.splitlines():
+2|if line.startswith("## "):
+3|inside = line.strip() == "## L'équipe"
+3|continue
+2|match = re.match(r"^\|\s*`([^`]*)`\s*\|", line) if inside else None
+2|if match:
+3|roles.append(match.group(1))
+1|return roles
+0|
+0|
+0|def check_mission(project: str) -> List[str]:
+1|"""Le skill du chef de projet (v0.6) : lancé par l'utilisateur seulement, rôles existants."""
+1|path = os.path.join(project, MISSION_SKILL)
+1|if not os.path.isfile(path):
+2|return []
+1|text = read_text(path)
+1|try:
+2|meta = frontmatter(text) or {}
+1|except ForgeError:
+2|return []  # signalé par le contrôle du skill lui-même
+1|problems = []
+1|if meta.get("disable-model-invocation", "").lower() != "true":
+2|problems.append("{} : disable-model-invocation: true obligatoire (une mission déploie des agents ; "
+3|"elle ne démarre que par /mission)".format(MISSION_SKILL))
+1|roles = mission_roles(text)
+1|if not roles:
+2|problems.append("{} : table « ## L'équipe » vide ou absente".format(MISSION_SKILL))
+1|for name in roles:
+2|if not SLUG_RE.match(name) or name in RESERVED_ROLES:
+3|problems.append("{} : rôle « {} » invalide ou réservé".format(MISSION_SKILL, name))
+2|elif not os.path.isfile(os.path.join(project, ".claude", "agents", name + ".md")):
+3|problems.append("{} : rôle {} sans agent .claude/agents/{}.md".format(MISSION_SKILL, name, name))
+1|return problems
+0|
+0|
+0|def check_autonomy(project: str, settings: dict) -> List[str]:
+1|"""Niveau « prudent » (v0.6) : aucune modification ni aucun commit dans allow."""
+1|if profile_value(project, "equipe.autonomie").lower() != "prudent":
+2|return []
+1|permissions = settings.get("permissions") if isinstance(settings.get("permissions"), dict) else {}
+1|allow = permissions.get("allow") if isinstance(permissions.get("allow"), list) else []
+1|problems = ["autonomie « prudent » : « {} » ne doit pas être dans allow (chaque modification et "
+2|"chaque commit sont soumis à l'utilisateur)".format(rule) for rule in allow
+2|if isinstance(rule, str) and rule.startswith(PRUDENT_ASK)]
+1|if permissions.get("defaultMode") in ("acceptEdits", "bypassPermissions"):
+2|problems.append("autonomie « prudent » : defaultMode {} contredit le niveau choisi".format(
+3|permissions["defaultMode"]))
+1|return problems
+0|
+0|
 0|def team_problems(data: object, ident: str) -> List[str]:
 1|"""Écarts d'un profil d'équipe à son format ; liste vide = profil valide."""
 1|if not isinstance(data, dict):
@@ -800,6 +856,7 @@
 1|problems = check_permissions(settings, plugin_root) + check_hooks(project, plugin_root, settings)
 1|for rel, kind in generated_files(project):
 2|problems += check_file(project, rel, kind)
+1|problems += check_mission(project) + check_autonomy(project, settings)
 1|return problems + check_lock(project)
 0|
 0|
