@@ -6,6 +6,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
+### Ajouté
+
+- **Index de skills.sh dans la recherche de domaine** : `researcher` interroge aussi la recherche publique de skills.sh (Vercel Labs, celle de `npx skills find`) par `https://skills.sh/api/search?q=…[&owner=…]`, pour les skills d'un domaine et d'un éditeur. Chaque dépôt trouvé est vérifié par sa fiche GitHub et reste un candidat ; rien n'est installé par `npx skills add`. `fetch-allowlist` admet ce seul point d'accès (paramètre `q` unique, contrôlé comme une recherche web ; `owner` limité à un nom de compte GitHub) et refuse fiches, audits et API `/api/v1`. 18 nouveaux cas de test. Comparaison avec la recherche de project-forge dans `VISION.md`, section 5.
+
 ### Modifié
 
 - **Équipes complètes dès le départ** : `forge_tool.py team --profile <profil>` donne tous les rôles du profil, quelle que soit la taille du projet ; l'option `--size`, la question `[equipe.taille]` de l'entretien et le champ `tailles` des profils d'équipe sont retirés. Le chef de projet choisit les rôles à déployer à chaque mission. Un profil doit toujours avoir au moins un rôle qui produit et un rôle qui vérifie ; un profil qui garde la clé `tailles` est refusé.
