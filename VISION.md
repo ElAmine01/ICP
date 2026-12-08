@@ -138,6 +138,28 @@ Le type de projet est d'abord déduit de l'analyse, puis confirmé dans l'entret
 2. **Le dépôt de référence du domaine.** `researcher` cherche ce qui fait référence *aujourd'hui* (dépôts les plus suivis, téléchargements, articles récents), par une recherche approfondie et non par la mémoire du modèle, qui ignore ce qui est apparu après sa date de connaissances. La popularité sert ici à découvrir, jamais à faire confiance (section 4, règle 1).
 3. **Les briques manquantes**, seulement pour les rôles que les deux premières étapes ne couvrent pas.
 
+**Où chercher le dépôt de référence.** Plusieurs méthodes ont été comparées en décembre 2026, sur la rétro-ingénierie (cible : REA, environ 490 000 étoiles) et sur Roblox :
+
+| Méthode | Résultat | Raison |
+|---|---|---|
+| **Recherche web large : « github repo reverse engineer claude »** | **REA en tête**, avec plusieurs articles qui le citent | une requête large, formulée comme un humain la taperait, ramène ce dont on parle |
+| **Recherche web large : « github repo roblox claude »** | **le serveur MCP et le plugin officiels de Roblox**, puis des serveurs communautaires | même raison |
+| Recherche web « best claude code skills reverse engineering » | REA absent ; annuaires de skills et doublons | les annuaires classent leurs propres fiches, pas ce qui fait référence |
+| GitHub, mots du domaine (`reverse engineering`), tri par étoiles | REA absent | la recherche GitHub ne rapproche pas les variantes d'un mot (« engineering » ne trouve pas « engineer ») ; ramène les outils classiques (Ghidra, x64dbg) |
+| GitHub, sujet du domaine (`reverse-engineering`), tri par étoiles | REA absent | REA ne porte pas ce sujet |
+| Registre officiel des serveurs MCP | REA absent | recherche sur le nom seulement, sans popularité : trop de bruit |
+| **GitHub, sujet `agent-skills`, tri par étoiles** | **REA 1er** | une pièce pour Claude se range parmi les outils pour agents |
+
+`researcher` procède donc en trois temps :
+
+1. **Ratisser large sur le web.** Des requêtes simples et larges, de la forme « github repo *domaine* claude », déclinées en plusieurs variantes : synonymes et mots voisins du domaine (*reverse engineer*, *reverse engineering*, *decompile*, *binary*), outils du domaine (*ghidra*, *roblox studio*, *blender*), et les termes de l'écosystème (*claude code*, *mcp*, *skill*, *agent*). On ne demande pas « les meilleurs skills » : les annuaires y répondent par leurs propres fiches.
+2. **Croiser les données.** Chaque dépôt cité est vérifié par l'API de GitHub (lecture seule) : étoiles, activité récente, licence, auteur ; puis comparé à la recherche par sujets de l'écosystème (`agent-skills`, `claude-code`, `mcp`, triés par étoiles). Un dépôt qui ressort de plusieurs requêtes et de plusieurs articles récents et indépendants est un candidat sérieux à la référence.
+3. **Écarter les faux amis.** Une requête large ramène aussi des homonymes : « reverse engineer claude » trouve des dépôts qui décortiquent Claude Code lui-même, et des copies de REA sous un nom voisin. Le dossier de domaine ne garde que ce qui sert le projet, chacun avec sa source officielle.
+
+**L'éditeur officiel passe avant les étoiles.** Pour Roblox, il n'existe pas de dépôt viral : le plugin officiel de Roblox (67 étoiles) a moins d'étoiles qu'un skill communautaire (576). Quand l'éditeur de l'outil publie lui-même un serveur MCP ou un plugin, c'est le premier candidat : l'auteur est vérifié d'office, et la popularité ne sert qu'à départager les pièces communautaires.
+
+Les réseaux sociaux (X/Twitter et autres) ne sont **pas une source directe** : accès réservé aux comptes et aux API payantes, et c'est la source la plus facile à manipuler (faux engouement, comptes achetés). Ce qui y fait parler de soi finit dans des articles, que la recherche web capte.
+
 Pour chaque candidat retenu, le dossier de domaine indique :
 
 - **sa source officielle**, confrontée aux imitations : un dépôt connu a souvent des copies ou des regroupements tiers sous un nom voisin (REA désigne lui-même ses sources légitimes : son dépôt, son site et son paquet npm) ;
