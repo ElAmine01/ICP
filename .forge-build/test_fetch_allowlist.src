@@ -25,6 +25,7 @@
 0|BLOCK, ALLOW = fc.EXIT_BLOCK, fc.EXIT_ALLOW
 0|P = "project-forge:"
 0|SCOUT = P + "scout"
+0|RESEARCHER = P + "researcher"
 0|PROFILE = ("# Profil du projet\n\n| Id | Question | Réponse | Source |\n|---|---|---|---|\n"
 2|"| [projet.type] | Type | web back / API | analyse : package.json |\n"
 2|"| [skills.catalogues] | Catalogues ? | https://github.com/anthropics/skills, "
@@ -42,6 +43,7 @@
 0|
 0|
 0|GH = "https://github.com/anthropics/skills"
+0|API = "https://api.github.com"
 0|CASES = [
 1|# --- scout : sous un catalogue approuvé --------------------------------------------------
 1|("scout-catalogue", fetch(GH, SCOUT), ALLOW),
@@ -77,6 +79,46 @@
 1|("ftp", fetch("ftp://github.com/anthropics/skills", SCOUT), BLOCK),
 1|("javascript", fetch("javascript:alert(1)", SCOUT), BLOCK),
 1|("scout-websearch", fetch("skills react", SCOUT, "WebSearch"), BLOCK),
+1|# --- researcher : recherche web encadrée -------------------------------------------------
+1|("researcher-websearch", fetch("github repo reverse engineer claude", RESEARCHER, "WebSearch"), ALLOW),
+1|("researcher-websearch-casse", fetch("github repo roblox claude", "Project-Forge:Researcher", "WebSearch"), ALLOW),
+1|("researcher-websearch-vide", fetch("   ", RESEARCHER, "WebSearch"), BLOCK),
+1|("researcher-websearch-longue", fetch("x" * 201, RESEARCHER, "WebSearch"), BLOCK),
+1|("researcher-websearch-secret", fetch("roblox token=ghp_abcdefghijklmnop", RESEARCHER, "WebSearch"), BLOCK),
+1|("researcher-websearch-mot-de-passe", fetch("blender password: hunter22", RESEARCHER, "WebSearch"), BLOCK),
+1|("researcher-websearch-cle-privee", fetch("-----BEGIN RSA PRIVATE KEY----- x", RESEARCHER, "WebSearch"), BLOCK),
+1|("researcher-websearch-identifiants-url", fetch("https://user:pw@example.com repo", RESEARCHER, "WebSearch"), BLOCK),
+1|("researcher-websearch-retour-ligne", fetch("roblox\nclaude", RESEARCHER, "WebSearch"), BLOCK),
+1|("researcher-websearch-invisible", fetch("roblox​claude", RESEARCHER, "WebSearch"), BLOCK),
+1|("researcher-websearch-bidi", fetch("roblox ‮ claude", RESEARCHER, "WebSearch"), BLOCK),
+1|("researcher-websearch-non-texte", fetch(None, RESEARCHER, "WebSearch"), BLOCK),
+1|# --- researcher : métadonnées GitHub seulement -------------------------------------------
+1|("researcher-fiche-depot", fetch(API + "/repos/morluto/rea", RESEARCHER), ALLOW),
+1|("researcher-fiche-depot-slash", fetch(API + "/repos/Roblox/studio-rust-mcp-server/", RESEARCHER), ALLOW),
+1|("researcher-recherche-depots", fetch(API + "/search/repositories?q=topic:agent-skills+reverse&sort=stars&order=desc&per_page=20", RESEARCHER), ALLOW),
+1|("researcher-recherche-encodee", fetch(API + "/search/repositories?q=github%20repo%20roblox", RESEARCHER), ALLOW),
+1|("researcher-contenu-depot", fetch(API + "/repos/morluto/rea/contents/README.md", RESEARCHER), BLOCK),
+1|("researcher-arbre-depot", fetch(API + "/repos/morluto/rea/git/trees/main?recursive=1", RESEARCHER), BLOCK),
+1|("researcher-readme", fetch(API + "/repos/morluto/rea/readme", RESEARCHER), BLOCK),
+1|("researcher-fiche-parametre", fetch(API + "/repos/morluto/rea?x=1", RESEARCHER), BLOCK),
+1|("researcher-fiche-fragment", fetch(API + "/repos/morluto/rea#x", RESEARCHER), BLOCK),
+1|("researcher-nom-piege", fetch(API + "/repos/morluto/..", RESEARCHER), BLOCK),
+1|("researcher-nom-encode", fetch(API + "/repos/morluto/rea%2fcontents", RESEARCHER), BLOCK),
+1|("researcher-utilisateur", fetch(API + "/users/morluto", RESEARCHER), BLOCK),
+1|("researcher-recherche-code", fetch(API + "/search/code?q=password", RESEARCHER), BLOCK),
+1|("researcher-recherche-sans-q", fetch(API + "/search/repositories?sort=stars", RESEARCHER), BLOCK),
+1|("researcher-recherche-deux-q", fetch(API + "/search/repositories?q=a&q=b", RESEARCHER), BLOCK),
+1|("researcher-recherche-autre-param", fetch(API + "/search/repositories?q=a&callback=x", RESEARCHER), BLOCK),
+1|("researcher-recherche-secret", fetch(API + "/search/repositories?q=token%3Dghp_abcdefghijklmnop", RESEARCHER), BLOCK),
+1|("researcher-recherche-longue", fetch(API + "/search/repositories?q=" + "x" * 201, RESEARCHER), BLOCK),
+1|("researcher-github-page", fetch("https://github.com/morluto/rea", RESEARCHER), BLOCK),
+1|("researcher-raw", fetch("https://raw.githubusercontent.com/morluto/rea/main/README.md", RESEARCHER), BLOCK),
+1|("researcher-article", fetch("https://www.mindstudio.ai/blog/reverse-engineer-anything-github-tool", RESEARCHER), BLOCK),
+1|("researcher-sous-domaine-piege", fetch("https://api.github.com.evil.example/repos/morluto/rea", RESEARCHER), BLOCK),
+1|("researcher-http", fetch("http://api.github.com/repos/morluto/rea", RESEARCHER), BLOCK),
+1|("researcher-identifiants", fetch("https://x:y@api.github.com/repos/morluto/rea", RESEARCHER), BLOCK),
+1|("researcher-catalogue-scout", fetch(GH, RESEARCHER), BLOCK),
+1|("scout-pas-de-metadonnees-libres", fetch(API + "/search/repositories?q=x", SCOUT), BLOCK),
 1|# --- autres agents du plugin : aucun accès réseau ---------------------------------------
 1|("explorer-catalogue", fetch(GH, P + "explorer"), BLOCK),
 1|("security-catalogue", fetch(GH, P + "security"), BLOCK),
@@ -206,7 +248,9 @@
 2|env = dict(os.environ, CLAUDE_PROJECT_DIR=project)
 2|for label, event, expected in (("autorise", fetch(GH, SCOUT), ALLOW),
 4|("bloque", fetch("https://evil.example/", SCOUT), BLOCK),
-4|("websearch", fetch("x", SCOUT, "WebSearch"), BLOCK)):
+4|("websearch", fetch("x", SCOUT, "WebSearch"), BLOCK),
+4|("researcher-websearch", fetch("github repo roblox claude", RESEARCHER, "WebSearch"), ALLOW),
+4|("researcher-contenu", fetch(API + "/repos/morluto/rea/contents", RESEARCHER), BLOCK)):
 3|with self.subTest(cas=label):
 4|result = subprocess.run([bash, os.path.join(HOOKS, "fetch-allowlist.sh")],
 6|input=json.dumps(dict(event, cwd=project)).encode("utf-8"),

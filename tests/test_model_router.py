@@ -29,7 +29,7 @@ P = "project-forge:"
 
 # Répartition attendue : VISION.md, section 6.
 EXPECTED_MODELS = {"analyst": "sonnet", "explorer": "haiku", "generator": "sonnet",
-        "reviewer": "sonnet", "scout": "haiku", "security": "opus"}
+        "researcher": "sonnet", "reviewer": "sonnet", "scout": "haiku", "security": "opus"}
 
 
 def agent_event(subagent_type=None, model=None, caller=None, tool="Agent"):

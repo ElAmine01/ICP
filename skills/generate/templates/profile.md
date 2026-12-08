@@ -29,9 +29,17 @@
 | Id | Question | Réponse | Source |
 |---|---|---|---|
 | [projet.objectif] | À quoi sert ce projet, en une phrase ? | {{projet.objectif}} | {{source}} |
-| [projet.type] | Type de projet (web front, web back / API, full-stack, mobile, desktop, CLI, bibliothèque, data / IA, embarqué, jeu, infra / DevOps, autre) | {{projet.type}} | {{source}} |
+| [projet.type] | Type de projet (web front, web back / API, full-stack, mobile, desktop, CLI, bibliothèque, data / IA, embarqué, jeu, vidéo / 3D, rétro-ingénierie, infra / DevOps, autre) | {{projet.type}} | {{source}} |
 | [projet.statut] | Prototype, projet en production, bibliothèque publiée, projet scolaire… ? | {{projet.statut}} | {{source}} |
 | [projet.equipe] | Qui travaille sur le dépôt (seul, équipe, contributeurs externes) ? | {{projet.equipe}} | {{source}} |
+
+## 1 bis. Le domaine
+
+| Id | Question | Réponse | Source |
+|---|---|---|---|
+| [domaine.recherche] | Rechercher ce qui existe déjà pour le domaine (accès réseau, découverte seulement) ? | {{domaine.recherche}} | {{source}} |
+| [domaine.references] | Dépôts, outils ou méthodes de référence connus de l'utilisateur | {{domaine.references}} | {{source}} |
+| [domaine.outils] | Outils du domaine que l'utilisateur possède ou utilise | {{domaine.outils}} | {{source}} |
 
 ## 2. Stack et commandes
 

@@ -1,5 +1,5 @@
 {
-  "description": "project-forge — hooks PreToolUse déterministes : block-destructive (commandes destructrices), protect-secrets (fichiers sensibles), confine-to-project (écritures hors du projet), model-router (modèle et délégation des agents du plugin), fetch-allowlist (WebFetch de l'agent scout limité aux catalogues approuvés, WebSearch interdit aux agents du plugin). Chaque script lit l'événement JSON sur stdin, sort en 0 pour autoriser et en 2 pour bloquer (raison sur stderr). En cas d'entrée illisible : blocage (échec fermé).",
+  "description": "project-forge — hooks PreToolUse déterministes : block-destructive (commandes destructrices), protect-secrets (fichiers sensibles), confine-to-project (écritures hors du projet), model-router (modèle et délégation des agents du plugin), fetch-allowlist (WebFetch de l'agent scout limité aux catalogues approuvés ; agent researcher limité à une recherche web sans secret et aux fiches GitHub ; aucun accès réseau pour les autres agents du plugin). Chaque script lit l'événement JSON sur stdin, sort en 0 pour autoriser et en 2 pour bloquer (raison sur stderr). En cas d'entrée illisible : blocage (échec fermé).",
   "hooks": {
     "PreToolUse": [
       {

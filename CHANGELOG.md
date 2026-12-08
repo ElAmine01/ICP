@@ -8,6 +8,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 Prochaine version : **v0.6.0** (voir la feuille de route).
 
+### Ajouté
+
+- **Agent `researcher`** (sonnet) : recherche de domaine. Il ratisse large sur le web (« github repo *domaine* claude », en plusieurs variantes), croise par les fiches GitHub et les sujets de l'écosystème des agents (`agent-skills`, `claude-code`, `mcp`), place l'éditeur officiel d'un outil avant les étoiles, écarte homonymes et imitations, puis rend un **dossier de domaine** (référence du domaine, candidats et nature de leurs pièces, écartés, signaux d'alerte). Découverte seulement : il ne récupère, n'installe et n'écrit rien. Ni `Bash`, ni écriture, ni `Agent`.
+- `fetch-allowlist` : exception étroite pour `researcher`. `WebSearch` est permis pour une requête de 200 caractères au plus, sans caractère de contrôle ou invisible, et sans rien qui ressemble à un secret ; `WebFetch` ne lit que `https://api.github.com/repos/<o>/<r>` (sans paramètre) et `https://api.github.com/search/repositories?q=…` (paramètres contrôlés). Ni contenu de dépôt, ni README, ni article. 41 nouveaux cas de test (permis, bloqués, contournements). Les recherches autorisées sont consignées dans le journal.
+- Entretien : section « 1 bis. Le domaine » avec `[domaine.recherche]` (accord pour l'accès au réseau ; « je ne sais pas » vaut non), `[domaine.references]` (dépôts de référence que l'utilisateur connaît, demandés **avant** la recherche) et `[domaine.outils]`. Types de projet « vidéo / 3D » et « rétro-ingénierie ».
+- Skill `init` : étape 2 bis, « Recherche de domaine », entre l'entretien et le plan. Le dossier est présenté à l'utilisateur ; un candidat n'entre dans le plan que s'il le retient (source `recherche de domaine : <propriétaire/dépôt>`), et son contenu passe ensuite par le circuit habituel.
+
 ### Modifié
 
 - `VISION.md` : project-forge devient **général** (application, jeu Roblox, rétro-ingénierie, vidéo avec Blender…). Nouvelle **recherche de domaine** (section 5) : agent `researcher` qui découvre les dépôts existants (serveurs MCP, skills, agents, méthodes) et produit un dossier de domaine ; l'utilisateur choisit ce qui devient un catalogue. L'équipe de développement devient **l'équipe du projet** (section 7) : profils de départ par domaine, critère de « fini » par domaine, zone de contenu hostile (échantillons jamais exécutés). Pièces de **texte** (réécrites) et **programmes** (serveurs MCP : installés tels quels, version figée, auteur vérifié, accord à tous les niveaux d'autonomie). Feuille de route : v0.6 (équipe du projet), v0.7 (serveurs MCP).

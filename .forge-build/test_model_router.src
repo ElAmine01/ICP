@@ -29,7 +29,7 @@
 0|
 0|# Répartition attendue : VISION.md, section 6.
 0|EXPECTED_MODELS = {"analyst": "sonnet", "explorer": "haiku", "generator": "sonnet",
-2|"reviewer": "sonnet", "scout": "haiku", "security": "opus"}
+2|"researcher": "sonnet", "reviewer": "sonnet", "scout": "haiku", "security": "opus"}
 0|
 0|
 0|def agent_event(subagent_type=None, model=None, caller=None, tool="Agent"):

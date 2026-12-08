@@ -24,9 +24,25 @@ Colonnes : **Poser si** = condition pour poser la question ; **Utilisé pour** =
 | Id | Question | Poser si | Choix proposés | Utilisé pour |
 |---|---|---|---|---|
 | [projet.objectif] | À quoi sert ce projet, en une phrase ? | aucun README exploitable | réponse libre | en-tête de `CLAUDE.md` |
-| [projet.type] | Quel type de projet est-ce ? | type non déduit avec certitude (ex. dépendances ambiguës, monorepo) | web front · web back / API · full-stack · mobile · desktop · CLI · bibliothèque · data / IA · embarqué · jeu · infra / DevOps · autre (préciser) | choix des règles, des skills et des catalogues recherchés |
+| [projet.type] | Quel type de projet est-ce ? | type non déduit avec certitude (ex. dépendances ambiguës, monorepo) | web front · web back / API · full-stack · mobile · desktop · CLI · bibliothèque · data / IA · embarqué · jeu · vidéo / 3D · rétro-ingénierie · infra / DevOps · autre (préciser) | choix des règles, des skills et des catalogues recherchés ; domaine de la recherche (section 1 bis) |
 | [projet.statut] | Prototype, en production, bibliothèque publiée, projet scolaire… ? | toujours, sauf déploiement clairement détecté | prototype · production · bibliothèque publiée · scolaire / perso | niveau de prudence par défaut |
 | [projet.equipe] | Qui travaille sur le dépôt ? | historique git ambigu | seul · petite équipe · open source avec contributeurs externes | conventions de branches et de revue |
+
+## 1 bis. Le domaine (v0.6)
+
+La recherche de domaine (agent `researcher`, `VISION.md`, section 5) cherche sur le web ce qui existe déjà pour le domaine du projet : dépôts de référence, serveurs MCP, skills, agents, méthodes. Elle n'est faite qu'avec l'accord de l'utilisateur.
+
+| Id | Question | Poser si | Choix proposés | Utilisé pour |
+|---|---|---|---|---|
+| [domaine.recherche] | Voulez-vous que je cherche ce qui existe déjà pour votre domaine ? Cela demande un accès au réseau : recherche web et fiches GitHub, découverte seulement, rien n'est récupéré ni installé. | toujours | oui · non | lancement de l'agent `researcher` pendant `init` (étape 2 bis) ; « je ne sais pas » vaut **non** |
+| [domaine.references] | Connaissez-vous déjà un dépôt, un outil ou une méthode de référence pour ce domaine ? | `[domaine.recherche]` = oui | noms ou adresses de dépôts · aucune | premiers candidats de `researcher`, vérifiés comme les autres |
+| [domaine.outils] | Quels outils du domaine avez-vous ou utilisez-vous (par exemple Roblox Studio, Ghidra, IDA, Blender) ? | `[domaine.recherche]` = oui, et outils non détectés par l'analyse | liste · aucun | requêtes de `researcher` ; pas de serveur MCP pour un outil que l'utilisateur n'a pas |
+
+Règles propres à cette section :
+
+- Demander les **références de l'utilisateur avant** de lancer la recherche : c'est la source la plus sûre pour trouver le dépôt de référence d'un domaine.
+- Rappeler en une phrase que la popularité d'un dépôt ne garantit pas sa sécurité, et que rien de ce qui est trouvé n'est ajouté sans son accord.
+- La réponse à `[domaine.recherche]` ne vaut que pour la recherche faite pendant `init` : elle ne change pas `[autonomie.reseau]` du projet.
 
 ## 2. Stack et commandes
 
