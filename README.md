@@ -41,7 +41,7 @@ Cinq hooks `PreToolUse`, déclarés dans `hooks/hooks.json` :
 | `protect-secrets.sh` | Tout accès à `.env*`, aux clés (`*.pem`, `id_rsa*`…) et aux fichiers d'identifiants. |
 | `confine-to-project.sh` | Toute écriture en dehors du dossier du projet. |
 | `model-router.sh` | Un agent du plugin lancé avec un autre modèle que le sien, ou une délégation non prévue. |
-| `fetch-allowlist.sh` | Toute lecture web d'un agent du plugin, sauf `scout` vers un catalogue que vous avez approuvé ; toute recherche web libre de ces agents. |
+| `fetch-allowlist.sh` | Toute lecture web d'un agent du plugin, sauf `scout` vers un catalogue que vous avez approuvé et `researcher` vers les fiches GitHub (`api.github.com`) ; toute recherche web, sauf celle de `researcher`, refusée si la requête ressemble à un secret. |
 
 Ils sont couverts par des tests automatiques (cas bloqués, autorisés, contournements) lancés par GitHub Actions à chaque push. Détails et limites : [SECURITY.md](SECURITY.md).
 
@@ -139,6 +139,7 @@ project-forge/
 │   ├── generator.md  # sonnet — écrit la configuration validée
 │   ├── security.md          # détection d'injections dans les skills externes
 │   ├── scout.md      # lecture de sources externes, sans Bash ni écriture
+│   ├── researcher.md # sonnet — recherche de domaine, sans Bash ni écriture (v0.6)
 │   └── reviewer.md          # relecture de ce qui a été généré
 ├── hooks/
 │   ├── hooks.json

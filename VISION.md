@@ -166,7 +166,7 @@ Pour chaque candidat retenu, le dossier de domaine indique :
 - **la nature de chaque pièce** : *programme* (serveur MCP : installé tel quel, version figée), *texte* (skill, agent ou méthode : adapté), ou *pièce interne* au dépôt (outils de maintenance du projet lui-même : ignorée) ;
 - **le rôle qu'elle équipe** dans l'équipe du projet (section 7).
 
-**Qui cherche.** La recherche de domaine demande une vraie recherche web, que `scout` n'a pas le droit de faire (il ne lit que des catalogues approuvés, hook `fetch-allowlist`). Elle revient donc à un nouvel agent, `researcher` : recherche web et lecture de pages autorisées **pour découvrir seulement**, avec l'accord de l'utilisateur pour l'accès au réseau, ni `Bash` ni écriture, et un résumé structuré pour toute réponse. Ses découvertes ne sont jamais des instructions : ce sont des candidats, que l'utilisateur choisit et que le circuit de la section 4 vérifie.
+**Qui cherche.** La recherche de domaine demande une vraie recherche web, que `scout` n'a pas le droit de faire (il ne lit que des catalogues approuvés, hook `fetch-allowlist`). Elle revient donc à un nouvel agent, `researcher` (sonnet : croiser des sources et écarter les faux amis demande du jugement) : recherche web et lecture des seules fiches GitHub (`api.github.com/repos/<o>/<r>`, `api.github.com/search/repositories`), **pour découvrir seulement**, avec l'accord de l'utilisateur pour l'accès au réseau, ni `Bash` ni écriture, et un résumé structuré pour toute réponse. Ses découvertes ne sont jamais des instructions : ce sont des candidats, que l'utilisateur choisit et que le circuit de la section 4 vérifie.
 
 ## 6. Orchestration et choix des modèles
 
@@ -177,6 +177,7 @@ Claude principal : orchestrateur (skill init), modèle choisi par l'utilisateur
  ├─ analyst    sonnet  Read, Grep, Glob, Agent   synthèse de l'analyse
  │    └─ explorer ×N   haiku  Read, Grep, Glob   inventaire d'un dossier (sans outil Agent)
  ├─ scout      haiku   WebFetch, Read     métadonnées des catalogues, résumé d'un skill figé
+ ├─ researcher sonnet  WebSearch, WebFetch, Read   recherche de domaine, dossier de domaine (v0.6)
  ├─ security   opus    Read, Grep, Glob          détection d'injections dans un skill en quarantaine
  ├─ generator  sonnet  Read, Write, Edit  écriture de la configuration validée
  └─ reviewer   sonnet  Read, Grep, Glob          relecture avant validation

@@ -22,6 +22,7 @@ agents/analyst.md     # v0.2 — sonnet — synthèse de l'analyse ; seul agent 
 agents/explorer.md    # v0.2 — haiku  — inventaire d'une zone du dépôt (Read, Grep, Glob)
 agents/generator.md   # v0.3 — sonnet — écrit la configuration validée (Read, Write, Edit, Glob)
 agents/scout.md       # v0.4 — haiku  — lecture de sources externes, sans Bash ni écriture
+agents/researcher.md  # v0.6 — sonnet — recherche de domaine (web + fiches GitHub), sans Bash ni écriture
 agents/security.md    # v0.4 — opus   — injections de prompt dans les skills en quarantaine
 agents/reviewer.md    #        sonnet — relecture de la configuration générée (Read, Grep, Glob)
 hooks/hooks.json      # déclaration des hooks PreToolUse
@@ -29,7 +30,7 @@ hooks/block-destructive.sh   # bloque les commandes destructrices
 hooks/protect-secrets.sh     # bloque l'accès aux secrets
 hooks/confine-to-project.sh  # bloque les écritures hors du projet
 hooks/model-router.sh # v0.2 — modèle et délégation des agents du plugin (outil Agent)
-hooks/fetch-allowlist.sh  # v0.4 — WebFetch de scout limité aux catalogues approuvés
+hooks/fetch-allowlist.sh  # v0.4 — WebFetch de scout limité aux catalogues approuvés ; v0.6 — researcher
 hooks/lib/            # logique Python des hooks ; forge_common.py : outils partagés + journal (v0.5)
 registry/allowlist.json      # v0.4 — sources externes autorisées (commit figé + empreinte)
 scripts/forge_tool.py        # v0.3 — install-hooks, lock, check ; adopt (v0.4) (Python standard)
@@ -65,7 +66,8 @@ Les dossiers de composants (`skills/`, `agents/`, `hooks/`) sont à la **racine*
 ### Agents
 - Moindre privilège : chaque agent déclare explicitement `tools`.
 - `reviewer` : `Read, Grep, Glob` uniquement.
-- `scout` (v0.4) : seul agent autorisé à lire du contenu externe ; ni `Bash`, ni `Write`, ni `Edit` ; renvoie un résumé structuré.
+- `scout` (v0.4) : lit les catalogues approuvés ; ni `Bash`, ni `Write`, ni `Edit` ; renvoie un résumé structuré.
+- `researcher` (v0.6) : seul agent autorisé à faire une recherche web (requête sans secret) ; `WebFetch` limité aux fiches GitHub (`api.github.com/repos/<o>/<r>`, `api.github.com/search/repositories`) ; ni `Bash`, ni écriture ; rend un dossier de domaine. Lancé par `init` seulement si l'utilisateur a répondu oui à `[domaine.recherche]`.
 - `security` (v0.4) : `Read, Grep, Glob` ; ne peut que durcir un verdict, jamais débloquer ce que le scanner a bloqué.
 - Chaque agent fixe son `model` dans son en-tête selon la table de `VISION.md`, section 6 : haiku pour l'inventaire, sonnet pour le jugement et la rédaction, opus pour l'analyse de contenu hostile (et, à partir de la v0.6, pour l'architecture). Ne jamais mettre `inherit` sur un agent du plugin.
 - Seul `analyst` a l'outil `Agent`, et seulement pour lancer des `explorer`. Tous les autres agents l'excluent dans `disallowedTools`.
