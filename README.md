@@ -170,7 +170,8 @@ project-forge/
 | **v0.3** | Agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche), `forge_tool.py` | ✅ publiée (0.3.0) |
 | **v0.4** | Skill `research`, agents `scout` et `security`, catalogues choisis par l'utilisateur, scanner SkillSpector et filet, adaptation | ✅ publiée (0.4.0) |
 | **v0.5** | `lessons.md`, journal des actions sensibles, commande `audit` | ✅ publiée (0.5.0) |
-| v0.6 | Équipe de développement : rôles spécialisés, skills par rôle, `/mission`, niveaux d'autonomie | 🚧 prochaine |
+| v0.6 | Équipe du projet : recherche de domaine, équipe adaptée au domaine (logiciel, jeu, vidéo, rétro-ingénierie…), skills par rôle, `/mission`, niveaux d'autonomie | 🚧 prochaine |
+| v0.7 | Serveurs MCP vérifiés et attribués par rôle, zone de contenu hostile | à venir |
 
 Historique détaillé : [CHANGELOG.md](CHANGELOG.md).
 

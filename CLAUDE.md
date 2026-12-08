@@ -5,9 +5,9 @@ Instructions pour Claude Code quand il travaille **sur le dépôt du plugin proj
 
 ## Le projet en bref
 
-project-forge est un plugin Claude Code open source (MIT) qui analyse un dépôt, interroge l'utilisateur sur ce que l'analyse n'a pas trouvé, propose un plan justifié, puis génère une configuration sur mesure. Il pose le squelette Claude Code du projet, sans écrire de code applicatif ; à partir de la v0.6, il y installe une équipe de développement (sous-agents spécialisés orchestrés par le Claude principal). Voir `VISION.md` pour la vision et les principes, `SECURITY.md` pour le modèle de menace.
+project-forge est un plugin Claude Code open source (MIT) qui analyse un dépôt, interroge l'utilisateur sur ce que l'analyse n'a pas trouvé, propose un plan justifié, puis génère une configuration sur mesure. Il est général (application, jeu, vidéo, rétro-ingénierie…) et pose le squelette Claude Code du projet, sans produire le projet lui-même ; à partir de la v0.6, il recherche ce qui existe pour le domaine du projet et y installe l'équipe adaptée (sous-agents spécialisés orchestrés par le Claude principal). Voir `VISION.md` pour la vision et les principes, `SECURITY.md` pour le modèle de menace.
 
-**Version publiée : v0.5.0 — mémoire protégée (`lessons.md`, `forge_lessons.py`), journal des actions sensibles, commande `audit`. Prochaine : v0.6 (équipe de développement).** Ne pas coder les fonctionnalités des versions suivantes (voir « Feuille de route »).
+**Version publiée : v0.5.0 — mémoire protégée (`lessons.md`, `forge_lessons.py`), journal des actions sensibles, commande `audit`. Prochaine : v0.6 (équipe du projet).** Ne pas coder les fonctionnalités des versions suivantes (voir « Feuille de route »).
 
 ## Arborescence
 
@@ -92,7 +92,8 @@ Les dossiers de composants (`skills/`, `agents/`, `hooks/`) sont à la **racine*
 - **v0.3** — agent `generator`, génération de skills, règles et agents sur mesure (modèle adapté à chaque tâche). ✅ publiée (0.3.0)
 - **v0.4** — skill `research`, agents `scout` et `security`, liste blanche et catalogues choisis par l'utilisateur, scanner, quarantaine et adaptation (voir `VISION.md`, section 4). ✅ publiée (0.4.0)
 - **v0.5** — `lessons.md`, journal des actions sensibles, commande `audit`. ✅ publiée (0.5.0)
-- **v0.6** — équipe de développement : rôles spécialisés et leurs skills préchargés, skill `chef-de-projet` et commande `/mission`, profils d'équipe par type de projet, niveaux d'autonomie, catalogue ECC proposé par défaut et kit de base (voir `VISION.md`, section 7). ← prochaine
+- **v0.6** — équipe du projet : recherche de domaine (agent `researcher`, dossier de domaine), profils d'équipe par domaine (logiciel, jeu, vidéo, rétro-ingénierie…), rôles spécialisés et leurs skills préchargés, skill `chef-de-projet` et commande `/mission`, critère de « fini » par domaine, niveaux d'autonomie, catalogue ECC proposé par défaut pour le logiciel et kit de base (voir `VISION.md`, sections 5 et 7). ← prochaine
+- **v0.7** — serveurs MCP (`kind: mcp-server` : version figée, auteur vérifié, analyse, accord), attribution par rôle, zone de contenu hostile du domaine et hooks associés.
 
 ## Environnement du mainteneur
 
