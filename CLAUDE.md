@@ -40,6 +40,10 @@ scripts/forge_lessons.py     # v0.5 — seule porte d'écriture de .claude/lesso
 tests/  # tests automatiques des hooks
 .forge-build/  # sources à indentation explicite (N|code) + indent.py ; voir son README
 .github/workflows/           # CI : lance les tests à chaque push
+.github/ISSUE_TEMPLATE/, .github/pull_request_template.md  # modèles d'issue et de PR (anglais)
+README.md                    # README de référence, en anglais
+docs/<langue>/README.md      # traductions : fr, es, de, pt-BR, zh-CN, ja (tests/test_readme.py)
+CONTRIBUTING.md, CODE_OF_CONDUCT.md  # guide de contribution et code de conduite (anglais)
 ```
 
 Les dossiers de composants (`skills/`, `agents/`, `hooks/`) sont à la **racine** du plugin, jamais dans `.claude-plugin/`.
@@ -87,6 +91,7 @@ Les dossiers de composants (`skills/`, `agents/`, `hooks/`) sont à la **racine*
 ### Documentation
 - La documentation officielle de Claude Code fait foi. Si elle contredit un document du dépôt, la suivre et signaler l'écart.
 - Mettre à jour `CHANGELOG.md` à chaque changement visible.
+- `README.md` est en **anglais** et fait référence ; les traductions sont dans `docs/<langue>/README.md` (fr, es, de, pt-BR, zh-CN, ja). Toute modification du README anglais est reportée dans chaque traduction, dans la même PR : `tests/test_readme.py` vérifie les sections, blocs de code, tableaux, la barre de langues, le sommaire et les liens relatifs. `VISION.md`, `SECURITY.md`, `CHANGELOG.md` et ce fichier restent en français.
 - `SECURITY.md` doit rester honnête : ce qui est protégé, ce qui ne l'est pas.
 
 ## Feuille de route (ne pas coder en avance)
