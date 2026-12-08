@@ -6,6 +6,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
+### Modifié
+
+- **Équipes complètes dès le départ** : `forge_tool.py team --profile <profil>` donne tous les rôles du profil, quelle que soit la taille du projet ; l'option `--size`, la question `[equipe.taille]` de l'entretien et le champ `tailles` des profils d'équipe sont retirés. Le chef de projet choisit les rôles à déployer à chaque mission. Un profil doit toujours avoir au moins un rôle qui produit et un rôle qui vérifie ; un profil qui garde la clé `tailles` est refusé.
+
 ## [0.6.0] — 2026-12-08
 
 **L'équipe du projet** : project-forge cherche ce qui existe déjà pour le domaine du projet (agent `researcher`, dossier de domaine), installe une équipe de sous-agents adaptée (application, Roblox, vidéo avec Blender, rétro-ingénierie), avec les skills préchargés de chaque rôle, et un chef de projet lancé par `/mission`. Pour un projet logiciel, il propose ECC et un kit de base vérifié ; agents, règles et méthodes externes suivent le même circuit que les skills.
