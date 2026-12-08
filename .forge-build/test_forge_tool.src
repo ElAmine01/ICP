@@ -309,16 +309,21 @@
 2|self.write(".claude/skills/pdf-tools/SKILL.md", ADAPTED)
 2|self.quarantine()
 1|
-1|def quarantine(self, verdict="OK", spector=None, spector_llm=None, repository=CATALOG):
+1|def quarantine(self, verdict="OK", spector=None, spector_llm=None, repository=CATALOG, kind=None):
 2|fq.clean(self.project, self.IDENT)
-2|manifest = fq.store(self.project, self.IDENT, {"repository": repository, "commit": "a" * 40,
-4|"path": "skills/pdf"}, {"SKILL.md": (b"---\nname: pdf\n---\n# PDF\n", False)})
+2|source = {"repository": repository, "commit": "a" * 40, "path": "skills/pdf"}
+2|files = {"SKILL.md": (b"---\nname: pdf\n---\n# PDF\n", False)}
+2|if kind is not None:  # pièce d'un seul fichier (v0.6)
+3|source.update(kind=kind, path="pieces/pdf.md")
+3|files = {"pdf.md": (b"# PDF\n", False)}
+2|manifest = fq.store(self.project, self.IDENT, source, files)
 2|spector = spector or {"status": "lu", "version": "2.13.9", "recommendation": "CAUTION", "score": 7,
 4|"issues": 1}
 2|spector_llm = spector_llm or {"status": "lu", "version": "2.13.9", "recommendation": "SAFE", "score": 3,
 4|"issues": 0}
 2|fq.write_json(os.path.join(fq.quarantine_dir(self.project, self.IDENT), "scan.json"),
-3|{"verdict": verdict, "sha256": manifest["sha256"], "skillspector": spector,
+3|{"verdict": verdict, "sha256": manifest["sha256"], "kind": manifest.get("kind", "skill"),
+4|"skillspector": spector,
 4|"skillspector_llm": spector_llm, "findings": []})
 2|return manifest
 1|
@@ -336,7 +341,7 @@
 2|self.assertEqual(entry["origin"], "adapted")
 2|self.assertEqual(entry["upstreamSha256"], manifest["sha256"])
 2|self.assertEqual(entry["source"], {"catalog": "anthropics", "repository": CATALOG, "commit": "a" * 40,
-3|"path": "skills/pdf"})
+3|"path": "skills/pdf", "kind": "skill"})
 2|self.assertEqual(entry["checks"], {"scanner": "OK", "security": "SUSPECT", "reviewer": "APPROUVÉ",
 3|"skillspector": {"version": "2.13.9", "recommendation": "CAUTION", "score": 7},
 3|"skillspectorLlm": {"version": "2.13.9", "recommendation": "SAFE", "score": 3}})
@@ -374,6 +379,56 @@
 5|self.adopt(**adopt_changes)
 4|self.assertEqual(self.lock(), before)
 1|
+1|def test_agent_regle_et_methode(self):
+2|"""v0.6 : chaque type de pièce va à sa place et garde son type d'origine."""
+2|source = "<!-- project-forge: source = adapté de https://github.com/anthropics/skills (pieces/pdf.md) -->\n"
+2|cases = (
+3|("agent", "relecteur-pdf", ".claude/agents/relecteur-pdf.md", "agent",
+4|"---\nname: relecteur-pdf\ndescription: Relit les PDF générés.\ntools: Read, Grep, Glob\n"
+4|"model: sonnet\n---\n" + source + "Tu relis les PDF.\n"),
+3|("rule", "pdf", ".claude/rules/pdf.md", "rule", source + "# PDF\n\nNe jamais versionner les PDF générés.\n"),
+3|("methode", "chaine-pdf", ".claude/skills/chaine-pdf/SKILL.md", "skill",
+4|ADAPTED.replace("name: pdf-tools", "name: chaine-pdf")),
+2|)
+2|self.adopt()  # le skill pdf-tools écrit par setUp
+2|for kind, name, rel, lock_kind, text in cases:
+3|with self.subTest(kind):
+4|self.quarantine(kind=kind)
+4|self.write(rel, text)
+4|entry = self.adopt(kind=kind, skill=name)
+4|self.assertEqual((entry["path"], entry["kind"], entry["source"]["kind"]), (rel, lock_kind, kind))
+4|self.assertIn(entry, self.lock()["entries"])
+4|self.assertEqual(self.problems(), [])
+0|
+1|def test_refus_selon_le_type(self):
+2|self.write(".claude/agents/scout.md", AGENT)
+2|self.write(".claude/agents/relecteur-pdf.md", AGENT)
+2|before = self.lock()
+2|cases = (
+3|("agent-adopte-comme-skill", "agent", {}),
+3|("skill-adopte-comme-agent", None, {"kind": "agent", "skill": "relecteur-pdf"}),
+3|("regle-adoptee-comme-agent", "rule", {"kind": "agent", "skill": "relecteur-pdf"}),
+3|("nom-reserve", "agent", {"kind": "agent", "skill": "scout"}),
+3|("type-inconnu", "agent", {"kind": "mcp-server"}),
+3|("regle-absente", "rule", {"kind": "rule", "skill": "absente"}),
+2|)
+2|for label, kind, changes in cases:
+3|with self.subTest(label):
+4|self.quarantine(kind=kind)
+4|with self.assertRaises((ft.ForgeError, fq.ForgeError)):
+5|self.adopt(**changes)
+4|self.assertEqual(self.lock(), before)
+0|
+1|def test_check_detecte_un_type_incoherent(self):
+2|self.adopt()
+2|lock = self.lock()
+2|for kind in ("agent", "mcp-server"):
+3|with self.subTest(kind):
+4|entry = [e for e in lock["entries"] if e.get("origin") == "adapted"][0]
+4|entry["source"]["kind"] = kind
+4|ft.write_json(self.path(".claude/forge.lock.json"), lock)
+4|self.assertProblem("type de pièce d'origine")
+0|
 1|def test_check_detecte_une_entree_adaptee_alteree(self):
 2|self.adopt()
 2|cases = (
@@ -612,6 +667,8 @@
 3|("kit-invalide", catalog(kit="tout")),
 3|("piece-autre-catalogue", piece(0, id="autre/coding-standards")),
 3|("piece-kind-inconnu", piece(0, kind="mcp-server")),
+3|("piece-kind-agent", piece(0, kind="agent")),
+3|("piece-kind-regle", piece(0, kind="rule")),
 3|("piece-sans-empreinte", piece(0, sha256="")),
 3|("piece-empreinte-courte", piece(0, sha256="adafa003")),
 3|("piece-chemin-remonte", piece(0, path="skills/../hooks")),
@@ -631,6 +688,10 @@
 3|with self.subTest(cas=label):
 4|self.assertTrue(ft.registry_problems(data, ROOT), label)
 2|self.assertTrue(ft.registry_problems([], ROOT))
+2|# Une méthode de travail devient un skill de l'équipe : admise dans un kit.
+2|self.assertEqual(ft.registry_problems(piece(0, kind="methode", path="methodes/coder.md"), ROOT), [])
+2|self.assertTrue(ft.registry_problems(piece(0, kind="methode"), ROOT))
+2|self.assertTrue(ft.registry_problems(piece(0, path="skills/coding-standards/SKILL.md"), ROOT))
 0|
 1|def test_command_line(self):
 2|env = dict(os.environ, PYTHONIOENCODING="utf-8")

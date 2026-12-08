@@ -13,16 +13,17 @@
 0|  lock           écrit <projet>/.claude/forge.lock.json : chaque fichier géré, son type, son
 0|   origine, sa justification et son empreinte SHA-256 ;
 0|  check          contrôle mécanique de la configuration (code 1 s'il y a un problème) ;
-0|  adopt          inscrit dans forge.lock.json un skill externe adapté (v0.4), après avoir revérifié
-0|   la quarantaine (empreinte, scan.json OK, SkillSpector lu, catalogue approuvé) ;
+0|  adopt          inscrit dans forge.lock.json une pièce externe adaptée (v0.4 ; agent, règle et
+0|   méthode en v0.6), après avoir revérifié la quarantaine (empreinte, type, scan.json OK,
+0|   SkillSpector lu, catalogue approuvé) ;
 0|  team           équipe de départ d'un domaine (v0.6) : rôles retenus pour une taille de projet et
 0|   skills à préparer, d'après skills/generate/teams/<profil>.json, vérifié au passage ;
 0|  kit            catalogues proposés pour un profil d'équipe (v0.6) et pièces de leur kit de base
 0|   (commit figé, empreinte, skill servi), d'après registry/allowlist.json, vérifié au passage.
 0|
 0|Usage : python3 forge_tool.py <sous-commande> --project <dossier> [--plugin-root <dossier>]
-0|  python3 forge_tool.py adopt --project <dossier> --id <catalogue>/<skill> --skill <nom>
-0|   --security "<verdict de l'agent security>" --reviewer APPROUVÉ
+0|  python3 forge_tool.py adopt --project <dossier> --id <catalogue>/<pièce> --name <nom>
+0|   [--kind skill|agent|rule|methode] --security "<verdict de l'agent security>" --reviewer APPROUVÉ
 0|  python3 forge_tool.py team --project <dossier> --profile <profil> --size petit|moyen|grand
 0|  python3 forge_tool.py team --project <dossier> --profile liste
 0|  python3 forge_tool.py kit --project <dossier> --profile <profil> [--languages python,typescript]
@@ -98,8 +99,9 @@
 0|PROPOSED_KEYS = frozenset({"id", "type", "url", "commit", "license", "profils", "coche", "proposedBy",
 1|"verifiedAt", "verification", "note", "kit"})
 0|KIT_KEYS = frozenset({"id", "kind", "path", "sha256", "pour"})
-0|# Seuls types de pièce que forge_quarantine.py sait récupérer et analyser en v0.6.
-0|KIT_KINDS = ("skill",)
+0|# Types de pièce admis dans un kit : ceux qui deviennent un skill de l'équipe (metier-<rôle>,
+0|# outils-<id>). Un agent ou une règle se choisit projet par projet (skill research), pas dans un kit.
+0|KIT_KINDS = ("skill", "methode")
 0|GITHUB_REPO_RE = re.compile(r"^https://github\.com/[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
 0|REPO_PATH_RE = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
 0|DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -495,7 +497,10 @@
 1|spector = checks.get("skillspector") if isinstance(checks.get("skillspector"), dict) else {}
 1|spector_llm = checks.get("skillspectorLlm") if isinstance(checks.get("skillspectorLlm"), dict) else {}
 1|catalogs = [c.get("url") for c in (lock.get("catalogs") or []) if isinstance(c, dict)]
+1|source_kind = source.get("kind", "skill")
 1|rules = (
+2|(source_kind in ADOPT_TARGETS and ADOPT_TARGETS[source_kind][1] == entry.get("kind"),
+3|"type de pièce d'origine absent ou incohérent avec le fichier adapté"),
 2|(SHA40_RE.match(str(source.get("commit", ""))), "commit figé absent ou invalide"),
 2|(any(same_repository(source.get("repository"), url) for url in catalogs),
 3|"dépôt absent des catalogues de forge.lock.json"),
@@ -517,6 +522,14 @@
 0|# =============================================================================================
 0|
 0|SKILL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+0|# Où va une pièce adaptée, selon son type (v0.6), et son type dans forge.lock.json. Une méthode
+0|# de travail est une procédure en plusieurs étapes lancée à la demande : elle devient un skill.
+0|ADOPT_TARGETS = {
+1|"skill": (".claude/skills/{}/SKILL.md", "skill"),
+1|"methode": (".claude/skills/{}/SKILL.md", "skill"),
+1|"agent": (".claude/agents/{}.md", "agent"),
+1|"rule": (".claude/rules/{}.md", "rule"),
+0|}
 0|SECURITY_OK = ("RIEN DE SUSPECT DÉTECTÉ", "SUSPECT")
 0|SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 0|SHA64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -559,18 +572,25 @@
 0|
 0|
 0|def adopt(project: str, plugin_root: str, ident: str, skill: str, security: str, reviewer: str,
-2|today: Optional[str] = None) -> dict:
-1|"""Inscrit un skill adapté dans forge.lock.json ; ForgeError = inscription refusée."""
+2|today: Optional[str] = None, kind: str = "skill") -> dict:
+1|"""Inscrit une pièce adaptée dans forge.lock.json ; ForgeError = inscription refusée.
+0|
+1|skill : nom de la pièce adaptée (dossier du skill, ou nom du fichier d'agent ou de règle).
+1|"""
 1|today = today or datetime.date.today().isoformat()
+1|if kind not in ADOPT_TARGETS:
+2|raise ForgeError("type de pièce inconnu : {!r} (attendu : {})".format(kind, ", ".join(sorted(ADOPT_TARGETS))))
 1|if not fq.ID_RE.match(ident or ""):
-2|raise ForgeError("identifiant invalide (attendu : <catalogue>/<skill>) : {!r}".format(ident))
+2|raise ForgeError("identifiant invalide (attendu : <catalogue>/<pièce>) : {!r}".format(ident))
 1|if not SKILL_NAME_RE.match(skill or ""):
-2|raise ForgeError("nom de skill invalide (minuscules, chiffres, tirets) : {!r}".format(skill))
+2|raise ForgeError("nom invalide (minuscules, chiffres, tirets) : {!r}".format(skill))
 1|if security not in SECURITY_OK:
 2|raise ForgeError("verdict de l'agent security « {} » : inscription refusée".format(security))
 1|if reviewer != "APPROUVÉ":
 2|raise ForgeError("verdict du reviewer « {} » : inscription refusée".format(reviewer))
-1|rel = ".claude/skills/{}/SKILL.md".format(skill)
+1|if kind == "agent" and skill in RESERVED_ROLES:
+2|raise ForgeError("nom réservé au chef ou à un agent du plugin : {}".format(skill))
+1|rel = ADOPT_TARGETS[kind][0].format(skill)
 1|if not os.path.isfile(os.path.join(project, rel)):
 2|raise ForgeError("version adaptée absente : {}".format(rel))
 1|target = fq.quarantine_dir(project, ident)
@@ -578,6 +598,9 @@
 1|scan = read_json(os.path.join(target, "scan.json"))
 1|if not isinstance(manifest, dict) or not isinstance(scan, dict):
 2|raise ForgeError("quarantaine incomplète pour {} : lancez fetch puis scan".format(ident))
+1|if manifest.get("kind", "skill") != kind or scan.get("kind", "skill") != kind:
+2|raise ForgeError("la quarantaine contient une pièce de type {}, pas {} ; inscription refusée".format(
+3|manifest.get("kind", "skill"), kind))
 1|if scan.get("verdict") != "OK":
 2|raise ForgeError("analyse automatique : verdict {} ; inscription refusée".format(scan.get("verdict")))
 1|spector = scan.get("skillspector") if isinstance(scan.get("skillspector"), dict) else {}
@@ -600,8 +623,9 @@
 2|lock = build_lock(project, plugin_root, today)
 1|catalog = ident.split("/")[0]
 1|entry = {
-2|"path": rel, "kind": "skill", "origin": "adapted",
-2|"source": {"catalog": catalog, "repository": repository, "commit": commit, "path": manifest.get("path")},
+2|"path": rel, "kind": ADOPT_TARGETS[kind][1], "origin": "adapted",
+2|"source": {"catalog": catalog, "repository": repository, "commit": commit, "path": manifest.get("path"),
+3|"kind": kind},
 2|"upstreamSha256": digest,
 2|"sha256": sha256_file(os.path.join(project, rel)),
 2|"checks": {"scanner": "OK",
@@ -875,12 +899,14 @@
 2|problems.append("{} : id en double".format(label))
 1|seen.add(ident)
 1|if piece["kind"] not in KIT_KINDS:
-2|problems.append("{} : kind « {} » non pris en charge (attendu : {})".format(
+2|problems.append("{} : kind « {} » non admis dans un kit (attendu : {})".format(
 3|label, piece["kind"], ", ".join(KIT_KINDS)))
 1|path = piece["path"]
 1|if not isinstance(path, str) or not REPO_PATH_RE.match(path) \
 3|or any(part in (".", "..") for part in path.split("/")):
 2|problems.append("{} : chemin invalide dans le dépôt".format(label))
+1|elif (piece["kind"] in fq.FILE_KINDS) != path.casefold().endswith(".md"):
+2|problems.append("{} : chemin attendu : un fichier .md pour une méthode, un dossier pour un skill".format(label))
 1|if not SHA64_RE.match(str(piece["sha256"])):
 2|problems.append("{} : empreinte SHA-256 absente ou invalide".format(label))
 1|pour = piece["pour"]
@@ -1028,7 +1054,9 @@
 1|parser.add_argument("--project", required=True, help="dossier du projet à configurer")
 1|parser.add_argument("--plugin-root", default=DEFAULT_PLUGIN_ROOT, help="racine du plugin")
 1|parser.add_argument("--id", dest="ident", help="adopt : <catalogue>/<skill> en quarantaine")
-1|parser.add_argument("--skill", help="adopt : nom du skill adapté (.claude/skills/<nom>/)")
+1|parser.add_argument("--skill", "--name", dest="skill",
+3|help="adopt : nom de la pièce adaptée (.claude/skills/<nom>/, .claude/agents/<nom>.md, .claude/rules/<nom>.md)")
+1|parser.add_argument("--kind", default="skill", help="adopt : skill (défaut), agent, rule ou methode")
 1|parser.add_argument("--security", help="adopt : verdict de l'agent security")
 1|parser.add_argument("--reviewer", help="adopt : verdict du reviewer")
 1|parser.add_argument("--profile", help="team : profil d'équipe, ou « liste » ; kit : profil d'équipe")
@@ -1040,7 +1068,8 @@
 2|plugin_root = os.path.realpath(args.plugin_root)
 2|if args.command == "adopt":
 3|try:
-4|entry = adopt(project, plugin_root, args.ident, args.skill, args.security, args.reviewer)
+4|entry = adopt(project, plugin_root, args.ident, args.skill, args.security, args.reviewer,
+5|kind=args.kind)
 3|except (ForgeError, fq.ForgeError) as exc:
 4|print("REFUSÉ : {}".format(exc), file=sys.stderr)
 4|return 1

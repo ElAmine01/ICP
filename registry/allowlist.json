@@ -137,7 +137,7 @@
       "license": "identifiant SPDX, ex. MIT",
       "approvedBy": "user",
       "approvedAt": "date ISO 8601",
-      "kind": "type de pièce : skill (v0.4) ; agent, rule, méthode prévus"
+      "kind": "type de pièce : skill (dossier avec SKILL.md), agent, rule ou methode (un seul fichier .md, v0.6) ; mcp-server prévu en v0.7"
     },
     "proposed": {
       "id": "identifiant kebab-case unique du catalogue proposé",
@@ -153,7 +153,7 @@
       "note": "pourquoi ce catalogue est proposé",
       "kit": {
         "id": "<id du catalogue>/<nom de la pièce>",
-        "kind": "type de pièce : skill (seul type pris en charge par la quarantaine en v0.6)",
+        "kind": "type de pièce : skill ou methode (les deux deviennent un skill de l'équipe) ; un agent ou une règle se choisit projet par projet",
         "path": "dossier de la pièce dans le dépôt",
         "sha256": "empreinte de la pièce au commit (celle de forge_quarantine.py fetch, à passer en --sha256)",
         "pour": "couche metier + role du profil, ou couche outils + outil (id du skill d'outil) + langage"
