@@ -18,6 +18,9 @@ Prochaine version : **v0.6.0** (voir la feuille de route).
 - `forge_tool.py team` : vérifie un profil (modèle, outils sans `Agent` ni réseau, `Bash` restreint, vérificateur sans écriture, contenu hostile en opus sans écriture, noms réservés, tailles) et donne l'équipe retenue pour une taille, avec les skills préchargés de chaque rôle (`conventions-projet`, `metier-<rôle>`, `outils-<id>`) et les skills à préparer.
 - `forge_tool.py check` : refuse un agent dont un skill préchargé (`skills:`) est introuvable dans `.claude/skills/`, d'un nom invalide ou d'un autre plugin, en double, au-delà de 32, ou marqué `disable-model-invocation` : Claude Code l'ignorerait sans erreur.
 - Modèle `role-skill.md` (skill de rôle, sans `disable-model-invocation`) ; champ `skills:` dans le modèle d'agent ; entretien : section « 1 ter. L'équipe » (`[equipe.profil]`, `[equipe.taille]`) ; `init` ajoute au plan les rôles et les skills de l'équipe.
+- **Chef de projet** : modèle `mission.md`, généré dans `.claude/skills/mission/` quand le plan contient une équipe, appelé par `/mission`. Le Claude principal y devient le chef : il découpe, déploie les rôles, lit leurs rapports et décide, sans produire lui-même. Le skill porte la table de l'équipe, les formats de brief et de rapport, le déroulé (plan validé, trois tentatives au plus, livraison avec accord), le critère de « fini » et le niveau d'autonomie. Section « Équipe du projet » dans le `CLAUDE.md` généré.
+- Entretien : `[equipe.fini]` (critère de « fini », proposé d'après le profil) et `[equipe.autonomie]` (equipe par défaut, ou prudent). Le niveau « autonome » n'est pas encore proposé.
+- `forge_tool.py check` : le skill `mission` doit porter `disable-model-invocation: true` et chaque rôle de sa table doit avoir son agent ; avec l'autonomie « prudent », ni `Edit`, `Write` ou commit dans `allow`, ni `defaultMode` `acceptEdits` ou `bypassPermissions`.
 
 ### Modifié
 

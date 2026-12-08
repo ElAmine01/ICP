@@ -47,6 +47,8 @@
 |---|---|---|---|
 | [equipe.profil] | Profil d'équipe de départ (application, roblox, video-blender, retro-ingenierie, aucune) | {{equipe.profil}} | {{source}} |
 | [equipe.taille] | Taille de l'équipe (petit, moyen, grand) | {{equipe.taille}} | {{source}} |
+| [equipe.fini] | Critère de « fini » d'une tâche, et commande qui le mesure | {{equipe.fini}} | {{source}} |
+| [equipe.autonomie] | Niveau d'autonomie de l'équipe (equipe, prudent) | {{equipe.autonomie}} | {{source}} |
 
 ## 2. Stack et commandes
 

@@ -38,6 +38,10 @@
 - Lancer `{{commandes.test}}` et vérifier que les tests passent.
 - Ne jamais affirmer qu'une vérification a été faite sans l'avoir exécutée.
 
+## Équipe du projet
+
+Pour confier une mission à l'équipe ({{equipe.profil}}), taper `/mission` : le Claude principal devient le chef de projet, déploie les rôles de `.claude/agents/` et ne produit pas lui-même. Critère de « fini » : {{equipe.fini}}.
+
 ## Zones sensibles
 
 - Ne jamais lire ni modifier : `.env*`, clés, certificats et fichiers d'identifiants{{sensible.fichiers_liste}}.

@@ -25,7 +25,7 @@ Tu es le **generator** de project-forge. Tu transformes les lignes d'un plan **d
 
 - Le **plan validé** : seulement ses lignes de type règle, skill ou agent (élément, fichier, justification, source).
 - Le chemin de `.claude/profile.md` et le résumé de l'analyse.
-- Le chemin des modèles : `${CLAUDE_PLUGIN_ROOT}/skills/generate/templates/` (`rule.md`, `skill.md`, `role-skill.md`, `agent.md`).
+- Le chemin des modèles : `${CLAUDE_PLUGIN_ROOT}/skills/generate/templates/` (`rule.md`, `skill.md`, `role-skill.md`, `mission.md`, `agent.md`).
 - Pour une équipe (v0.6) : la sortie de `forge_tool.py team` (rôles retenus, skills préchargés de chacun, skills à préparer).
 
 Si l'un manque, n'écris rien : réponds ce qui manque et arrête-toi.
@@ -37,6 +37,7 @@ Si l'un manque, n'écris rien : réponds ce qui manque et arrête-toi.
 | Règle | `.claude/rules/<nom>.md` | `rule.md` |
 | Skill | `.claude/skills/<nom>/SKILL.md` | `skill.md` |
 | Skill de rôle (préchargé par un agent de l'équipe) | `.claude/skills/<nom>/SKILL.md` | `role-skill.md` |
+| Skill du chef de projet (`/mission`) | `.claude/skills/mission/SKILL.md` | `mission.md` |
 | Agent | `.claude/agents/<nom>.md` | `agent.md` |
 
 `<nom>` : minuscules, chiffres et tirets, comme dans le plan.
@@ -54,6 +55,7 @@ Si l'un manque, n'écris rien : réponds ce qui manque et arrête-toi.
    - `tools` explicite et minimal ; jamais `Agent` ; un agent qui lit du contenu externe (`WebFetch`, `WebSearch`) n'a ni `Bash`, ni `Write`, ni `Edit` ;
    - `Bash` seulement sous forme restreinte quand le plan le justifie, par exemple `Bash(npm test *)`.
    - **Rôle de l'équipe** (v0.6) : reprendre exactement le nom, le modèle, la mission et les outils donnés par `forge_tool.py team`. `Bash:commandes` devient les commandes réelles du profil, sinon rien. Le champ `skills:` liste les skills préchargés du rôle, dans l'ordre donné, et chacun doit être écrit dans `.claude/skills/`. Un rôle de vérification ne reçoit ni `Write` ni `Edit` ; un rôle qui lit un contenu hostile reste en `opus`, sans écriture ni commande. Un serveur MCP prévu par le profil n'est pas écrit avant la v0.7 : le signaler.
+   - **Skill `mission`** : une ligne de la table de l'équipe par rôle écrit, avec exactement le nom de son fichier `.claude/agents/<nom>.md` ; garder `disable-model-invocation: true` ; ne garder que la table d'autonomie du niveau choisi.
 6. **Skills générés** : `allowed-tools` limité à la lecture (`Read, Grep, Glob`) et, si le plan le justifie, à des commandes précises (`Bash(npm test *)`) ; jamais `Bash` seul. Ajouter `disable-model-invocation: true` à tout skill qui modifie des fichiers ou lance un processus. **Jamais** sur un skill de rôle (`role-skill.md`) : il ne pourrait plus être préchargé, et l'agent démarrerait sans lui, sans erreur.
 7. **Aucun secret** dans aucun fichier.
 8. **Fichier déjà présent** : ne pas l'écraser ; le signaler dans « Éléments du plan non réalisés ».

@@ -32,6 +32,7 @@ allowed-tools: Read, Grep, Glob
 | `.claude/rules/<nom>.md` | agent `project-forge:generator` | `templates/rule.md` |
 | `.claude/skills/<nom>/SKILL.md` | agent `project-forge:generator` | `templates/skill.md` |
 | `.claude/skills/<nom>/SKILL.md` (skill de rôle, préchargé par l'équipe, v0.6) | agent `project-forge:generator` | `templates/role-skill.md` |
+| `.claude/skills/mission/SKILL.md` (chef de projet, `/mission`, v0.6) | agent `project-forge:generator` | `templates/mission.md` |
 | `.claude/agents/<nom>.md` | agent `project-forge:generator` | `templates/agent.md` |
 | `.claude/hooks/` | `forge_tool.py install-hooks` | copie exacte des hooks du plugin |
 | `.claude/forge.lock.json` | `forge_tool.py lock` | inventaire et empreintes SHA-256 |
@@ -66,6 +67,7 @@ Les skills externes ne sont pas récupérés ici : c'est le rôle du skill `rese
 - `{{nom_du_projet}}` : nom du manifeste (`package.json` `name`, `pyproject.toml` `[project] name`…), sinon nom du dossier.
 - **Supprimer** toute ligne dont la valeur est `non renseigné` ou `sans objet`, et toute section devenue vide (par exemple, pas de commande de test → pas de section « Avant de terminer une tâche »).
 - `{{sensible.fichiers_liste}}` : `, ` suivi des chemins de `[sensible.fichiers]`, ou rien.
+- Section « Équipe du projet » : la supprimer si `[equipe.profil]` vaut `aucune` ou `non renseigné`.
 - Commandes recopiées exactement, sans en inventer.
 
 ## `.claude/settings.json`
@@ -74,6 +76,7 @@ Partir de `templates/settings.base.json`, puis appliquer le profil. Une règle d
 
 | Réponse du profil | Effet |
 |---|---|
+| `[equipe.autonomie]` = prudent | `[autonomie.edition]` et `[autonomie.commit]` valent `ask`, quelle que soit leur réponse : rien dans `allow` pour `Edit`, `Write` ni les commits (`forge_tool.py check` le vérifie) |
 | `[autonomie.edition]` = allow | `allow` : `Edit`, `Write` |
 | `[autonomie.edition]` = ask | rien (Claude Code demande par défaut) |
 | `[autonomie.commit]` = allow | `allow` : `Bash(git add *)`, `Bash(git commit *)`, `Bash(git switch *)`, `Bash(git checkout -b *)`, `Bash(git stash *)` |
