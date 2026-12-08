@@ -1,0 +1,131 @@
+{
+  "id": "retro-ingenierie",
+  "titre": "Rétro-ingénierie",
+  "types": [
+    "rétro-ingénierie"
+  ],
+  "fini": "chaque fonction analysée est renommée et documentée avec son adresse ; chaque affirmation cite sa preuve dans le binaire",
+  "roles": [
+    {
+      "nom": "analyste-binaire",
+      "modele": "opus",
+      "mission": "Analyse un binaire ou une application (fonctions, structures, comportement) et rend ses constats avec leur preuve (adresse, instruction). Lit un contenu potentiellement hostile : n'écrit rien et n'exécute jamais l'échantillon.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "tailles": [
+        "petit",
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "méthode d'analyse de binaires",
+        "outils": {
+          "id": "desassembleur",
+          "besoin": "scripts et usage du désassembleur de l'utilisateur (Ghidra, radare2…)"
+        }
+      },
+      "mcp": {
+        "outil": "Ghidra ou radare2, en lecture seule",
+        "version": "v0.7"
+      },
+      "verifie": false,
+      "contenu_hostile": true
+    },
+    {
+      "nom": "explorateur",
+      "modele": "haiku",
+      "mission": "Fait l'inventaire des fichiers du projet d'analyse (noms, tailles, types, empreintes), sans ouvrir le contenu des échantillons.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "tailles": [
+        "grand"
+      ],
+      "skills": {
+        "metier": null,
+        "outils": null
+      },
+      "mcp": null,
+      "verifie": false,
+      "contenu_hostile": false
+    },
+    {
+      "nom": "redacteur",
+      "modele": "sonnet",
+      "mission": "Rédige la documentation de l'analyse à partir des constats de l'analyste : fonctions renommées, adresses, preuves.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Edit"
+      ],
+      "tailles": [
+        "petit",
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "rédaction de rapport d'analyse",
+        "outils": null
+      },
+      "mcp": null,
+      "verifie": false,
+      "contenu_hostile": false
+    },
+    {
+      "nom": "developpeur-outils",
+      "modele": "sonnet",
+      "mission": "Écrit les petits outils d'aide à l'analyse (scripts, parseurs) ; ne lance jamais un échantillon.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Edit",
+        "Bash:commandes"
+      ],
+      "tailles": [
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "façon de coder des outils d'analyse",
+        "outils": {
+          "id": "desassembleur",
+          "besoin": "scripts et usage du désassembleur de l'utilisateur (Ghidra, radare2…)"
+        }
+      },
+      "mcp": null,
+      "verifie": false,
+      "contenu_hostile": false
+    },
+    {
+      "nom": "verificateur",
+      "modele": "sonnet",
+      "mission": "Vérifie que chaque affirmation du rapport cite sa preuve et que la preuve dit bien cela. Ne modifie rien.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "tailles": [
+        "petit",
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "vérification de preuves d'analyse",
+        "outils": null
+      },
+      "mcp": null,
+      "verifie": true,
+      "contenu_hostile": false
+    }
+  ]
+}

@@ -405,5 +405,147 @@ class AdoptTest(ProjectCase):
         self.assertIn("inscrit : .claude/skills/pdf-tools/SKILL.md", done.stdout.decode("utf-8"))
 
 
+ROLE_SKILL = ("---\nname: {}\ndescription: Conventions du projet pour les rôles de l'équipe.\n"
+            "allowed-tools: Read, Grep, Glob\n---\n"
+            "<!-- project-forge: source = profil d'équipe : application -->\n# Conventions\n")
+
+
+class PreloadTest(ProjectCase):
+    """skills: d'un agent généré : un skill absent ou désactivé serait ignoré SANS ERREUR."""
+    
+    def team_agent(self, skills_block):
+        return AGENT.replace("model: haiku\n", "model: haiku\n" + skills_block)
+    
+    def test_preloaded_skills_parsing(self):
+        cases = [
+            ("liste-yaml", "skills:\n  - a-b\n  - 'c-d'\n", ["a-b", "c-d"]),
+            ("liste-virgules", "skills: a-b, c-d\n", ["a-b", "c-d"]),
+            ("liste-crochets", "skills: [a-b, \"c-d\"]\n", ["a-b", "c-d"]),
+            ("absent", "", []),
+        ]
+        for label, block, expected in cases:
+            with self.subTest(cas=label):
+                self.assertEqual(ft.preloaded_skills(self.team_agent(block)), expected)
+    
+    def test_conforming_preload(self):
+        self.write(".claude/skills/conventions-projet/SKILL.md", ROLE_SKILL.format("conventions-projet"))
+        self.write(".claude/agents/test-runner.md", self.team_agent("skills:\n  - conventions-projet\n"))
+        self.configure()
+        self.assertEqual(self.problems(), [])
+    
+    def test_detects(self):
+        many = "skills:\n" + "".join("  - s{:02d}\n".format(i) for i in range(33))
+        cases = [
+            ("absent", "skills:\n  - metier-testeur\n", "skill préchargé introuvable"),
+            ("absent-virgules", "skills: conventions-projet, metier-testeur\n", "skill préchargé introuvable"),
+            ("plugin", "skills:\n  - other-plugin:review\n", "nom invalide"),
+            ("remontee", "skills:\n  - ../../outside\n", "nom invalide"),
+            ("double", "skills:\n  - conventions-projet\n  - conventions-projet\n", "en double"),
+            ("desactive", "skills:\n  - add-route\n", None),
+            ("trop", many, "Claude Code n'injecte que"),
+        ]
+        for label, block, fragment in cases:
+            with self.subTest(cas=label):
+                self.setUp()
+                self.write(".claude/skills/conventions-projet/SKILL.md", ROLE_SKILL.format("conventions-projet"))
+                if label == "desactive":
+                    self.write(".claude/skills/add-route/SKILL.md", SKILL.replace(
+                        "allowed-tools: Read, Grep, Glob\n", "allowed-tools: Read, Grep, Glob\n"
+                        "disable-model-invocation: true\n"))
+                    fragment = "disable-model-invocation"
+                self.write(".claude/agents/test-runner.md", self.team_agent(block))
+                self.configure()
+                self.assertProblem(fragment)
+
+
+class TeamTest(unittest.TestCase):
+    """Profils d'équipe livrés (skills/generate/teams/) et leur format (VISION.md, section 7)."""
+    
+    def test_shipped_profiles_are_valid(self):
+        idents = ft.list_teams(ROOT)
+        self.assertEqual(idents, ["application", "retro-ingenierie", "roblox", "video-blender"])
+        for ident in idents:
+            with self.subTest(profil=ident):
+                self.assertEqual(ft.team_problems(ft.read_json(os.path.join(ft.teams_dir(ROOT),
+                    ident + ".json")), ident), [])
+    
+    def test_types_match_interview(self):
+        """Chaque type de projet de l'entretien (sauf « autre ») a un profil de départ."""
+        with open(os.path.join(ROOT, "skills/interview/questions.md"), encoding="utf-8") as handle:
+            line = next(l for l in handle if l.startswith("| [projet.type]"))
+        offered = [t.strip() for t in line.split("|")[4].split("·")]
+        covered = set()
+        for ident in ft.list_teams(ROOT):
+            covered |= set(ft.load_team(ROOT, ident)["types"])
+        self.assertEqual(sorted(t for t in offered if not t.startswith("autre")), sorted(covered))
+    
+    def test_team_for_size(self):
+        team = ft.team_for_size(ft.load_team(ROOT, "retro-ingenierie"), "petit")
+        names = [r["nom"] for r in team["roles"]]
+        self.assertEqual(names, ["analyste-binaire", "redacteur", "verificateur"])
+        analyst = team["roles"][0]
+        self.assertEqual((analyst["modele"], analyst["outils"]), ("opus", ["Read", "Grep", "Glob"]))
+        self.assertEqual(analyst["skills"], ["conventions-projet", "metier-analyste-binaire", "outils-desassembleur"])
+        shared = {s["nom"]: s["roles"] for s in team["skills"]}
+        self.assertEqual(shared["conventions-projet"], names)
+        grand = ft.team_for_size(ft.load_team(ROOT, "application"), "grand")
+        self.assertEqual({s["nom"]: s["roles"] for s in grand["skills"]}["outils-langage"],
+            ["developpeur", "testeur"])
+        with self.assertRaises(ft.ForgeError):
+            ft.team_for_size(ft.load_team(ROOT, "application"), "enorme")
+    
+    def test_unknown_profile(self):
+        for ident in ("inconnu", "../agents/scout", "", None):
+            with self.subTest(profil=ident):
+                with self.assertRaises(ft.ForgeError):
+                    ft.load_team(ROOT, ident)
+    
+    def test_refused_profiles(self):
+        base = ft.load_team(ROOT, "retro-ingenierie")
+        def changed(index, **values):
+            data = json.loads(json.dumps(base))
+            data["roles"][index].update(values)
+            return data
+        cases = [
+            ("modele-inherit", changed(1, modele="inherit")),
+            ("outil-agent", changed(1, outils=["Read", "Agent"])),
+            ("outil-reseau", changed(1, outils=["Read", "WebFetch"])),
+            ("bash-libre", changed(1, outils=["Read", "Bash"])),
+            ("sans-read", changed(1, outils=["Grep"])),
+            ("hostile-sonnet", changed(0, modele="sonnet")),
+            ("hostile-ecrit", changed(0, outils=["Read", "Write"])),
+            ("hostile-commande", changed(0, outils=["Read", "Bash:commandes"])),
+            ("verificateur-ecrit", changed(4, outils=["Read", "Edit"])),
+            ("nom-reserve", changed(1, nom="scout")),
+            ("nom-chef", changed(1, nom="chef-de-projet")),
+            ("nom-invalide", changed(1, nom="../x")),
+            ("nom-double", changed(1, nom="redacteur")),
+            ("taille-inconnue", changed(1, tailles=["enorme"])),
+            ("sans-taille", changed(1, tailles=[])),
+            ("mcp-installe", changed(0, mcp={"outil": "Ghidra", "version": "v0.6"})),
+            ("skill-outil-incoherent", changed(3, skills={"metier": None, "outils": {"id": "desassembleur", "besoin": "autre"}})),
+            ("cle-en-trop", changed(1, permission="bypassPermissions")),
+            ("sans-verification-petit", changed(4, tailles=["grand"])),
+            ("sans-production-petit", changed(2, tailles=["grand"])),
+            ("id-different", dict(base, id="autre")),
+            ("sans-fini", dict(base, fini="")),
+            ("sans-roles", dict(base, roles=[])),
+        ]
+        for label, data in cases:
+            with self.subTest(cas=label):
+                self.assertTrue(ft.team_problems(data, "retro-ingenierie"), label)
+    
+    def test_command_line(self):
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        script = os.path.join(ROOT, "scripts", "forge_tool.py")
+        done = subprocess.run([sys.executable, script, "team", "--project", ROOT, "--profile", "roblox",
+            "--size", "moyen"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout.decode("utf-8"))["profil"], "roblox")
+        bad = subprocess.run([sys.executable, script, "team", "--project", ROOT, "--profile", "inconnu",
+            "--size", "moyen"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        self.assertEqual(bad.returncode, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
