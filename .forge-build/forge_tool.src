@@ -14,11 +14,15 @@
 0|   origine, sa justification et son empreinte SHA-256 ;
 0|  check          contrôle mécanique de la configuration (code 1 s'il y a un problème) ;
 0|  adopt          inscrit dans forge.lock.json un skill externe adapté (v0.4), après avoir revérifié
-0|   la quarantaine (empreinte, scan.json OK, SkillSpector lu, catalogue approuvé).
+0|   la quarantaine (empreinte, scan.json OK, SkillSpector lu, catalogue approuvé) ;
+0|  team           équipe de départ d'un domaine (v0.6) : rôles retenus pour une taille de projet et
+0|   skills à préparer, d'après skills/generate/teams/<profil>.json, vérifié au passage.
 0|
 0|Usage : python3 forge_tool.py <sous-commande> --project <dossier> [--plugin-root <dossier>]
 0|  python3 forge_tool.py adopt --project <dossier> --id <catalogue>/<skill> --skill <nom>
 0|   --security "<verdict de l'agent security>" --reviewer APPROUVÉ
+0|  python3 forge_tool.py team --project <dossier> --profile <profil> --size petit|moyen|grand
+0|  python3 forge_tool.py team --project <dossier> --profile liste
 0|Codes de sortie : 0 = conforme / fait, 1 = problèmes trouvés (check) ou inscription refusée (adopt),
 0|2 = erreur d'utilisation.
 0|"""
@@ -68,6 +72,21 @@
 0|JUSTIFICATION_RE = re.compile(r"<!--\s*project-forge:\s*source\s*=\s*(.+?)\s*-->")
 0|FIXED_FILES = (("CLAUDE.md", "claude-md"), (".claude/settings.json", "settings"),
 2|(".claude/profile.md", "profile"), (".claude/lessons.md", "lessons"))
+0|
+0|
+0|# Profils d'équipe (v0.6, VISION.md, section 7) : skills/generate/teams/<profil>.json.
+0|TEAMS_DIR = ("skills", "generate", "teams")
+0|TEAM_SIZES = ("petit", "moyen", "grand")
+0|ROLE_TOOLS = frozenset({"Read", "Grep", "Glob", "Write", "Edit", "Bash:commandes"})
+0|ROLE_KEYS = frozenset({"nom", "modele", "mission", "outils", "tailles", "skills", "mcp", "verifie",
+2|"contenu_hostile"})
+0|# Noms pris par le chef de projet et par les agents du plugin.
+0|RESERVED_ROLES = frozenset({"chef", "chef-de-projet", "analyst", "explorer", "generator", "reviewer",
+2|"scout", "security", "researcher"})
+0|SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
+0|CONVENTIONS_SKILL = "conventions-projet"
+0|# Claude Code n'injecte que les 32 premiers skills préchargés d'un sous-agent.
+0|PRELOAD_LIMIT = 32
 0|
 0|
 0|class ForgeError(Exception):
@@ -423,7 +442,7 @@
 1|except ForgeError as exc:
 2|return problems + ["{} : {}".format(rel, exc)]
 1|if kind == "agent":
-2|problems += check_agent(rel, meta)
+2|problems += check_agent(rel, meta) + check_preload(project, rel, text)
 1|elif kind == "skill":
 2|problems += check_skill(rel, meta)
 1|return problems
@@ -586,6 +605,193 @@
 1|return entry
 0|
 0|
+0|def preloaded_skills(text: str) -> List[str]:
+1|"""Skills du champ skills: de l'en-tête (liste « a, b », « [a, b] » ou liste YAML en tirets)."""
+1|lines = text.splitlines()
+1|if not lines or lines[0].strip() != "---":
+2|return []
+1|names = []  # type: List[str]
+1|in_list = False
+1|for line in lines[1:]:
+2|if line.strip() == "---":
+3|break
+2|if in_list:
+3|item = re.match(r"^\s+-\s*(.*?)\s*$", line)
+3|if item:
+4|names.append(item.group(1).strip("'\""))
+4|continue
+3|in_list = False
+2|match = re.match(r"^skills\s*:\s*(.*?)\s*$", line)
+2|if match:
+3|if match.group(1):
+4|names += [n.strip("'\"") for n in split_list(match.group(1))]
+3|else:
+4|in_list = True
+1|return names
+0|
+0|
+0|def check_preload(project: str, rel: str, text: str) -> List[str]:
+1|"""Un skill préchargé absent ou désactivé est ignoré SANS ERREUR par Claude Code : on le refuse ici."""
+1|names = preloaded_skills(text)
+1|problems = []
+1|if len(names) > PRELOAD_LIMIT:
+2|problems.append("{} : {} skills préchargés ; Claude Code n'injecte que les {} premiers".format(
+3|rel, len(names), PRELOAD_LIMIT))
+1|seen = set()  # type: set
+1|for name in names:
+2|if name in seen:
+3|problems.append("{} : skill préchargé en double : {}".format(rel, name))
+3|continue
+2|seen.add(name)
+2|if not SLUG_RE.match(name):
+3|problems.append("{} : skill préchargé « {} » : nom invalide, ou skill d'un plugin qui ne peut "
+4|"pas être vérifié ; générer le skill dans .claude/skills/".format(rel, name))
+3|continue
+2|path = os.path.join(project, ".claude", "skills", name, "SKILL.md")
+2|if not os.path.isfile(path):
+3|problems.append("{} : skill préchargé introuvable : .claude/skills/{}/SKILL.md (Claude Code "
+4|"l'ignorerait sans erreur)".format(rel, name))
+3|continue
+2|try:
+3|meta = frontmatter(read_text(path)) or {}
+2|except ForgeError:
+3|continue  # signalé par le contrôle du skill lui-même
+2|if meta.get("disable-model-invocation", "").lower() == "true":
+3|problems.append("{} : le skill préchargé {} porte disable-model-invocation: true ; Claude Code "
+4|"ne peut pas le précharger".format(rel, name))
+1|return problems
+0|
+0|
+0|def team_problems(data: object, ident: str) -> List[str]:
+1|"""Écarts d'un profil d'équipe à son format ; liste vide = profil valide."""
+1|if not isinstance(data, dict):
+2|return ["profil {} : objet JSON attendu".format(ident)]
+1|problems = []
+1|where = "profil {}".format(ident)
+1|if data.get("id") != ident:
+2|problems.append("{} : id différent du nom du fichier".format(where))
+1|for key in ("titre", "fini"):
+2|if not isinstance(data.get(key), str) or not data[key].strip():
+3|problems.append("{} : {} absent".format(where, key))
+1|types = data.get("types")
+1|if not isinstance(types, list) or not types or not all(isinstance(t, str) and t for t in types):
+2|problems.append("{} : types absents".format(where))
+1|roles = data.get("roles")
+1|if not isinstance(roles, list) or not roles:
+2|return problems + ["{} : aucun rôle".format(where)]
+1|names = set()  # type: set
+1|shared = {}  # type: Dict[str, str]
+1|for role in roles:
+2|if not isinstance(role, dict) or set(role) != ROLE_KEYS:
+3|problems.append("{} : rôle mal formé (clés attendues : {})".format(where, ", ".join(sorted(ROLE_KEYS))))
+3|continue
+2|name = role["nom"]
+2|label = "{}, rôle {}".format(where, name)
+2|if not isinstance(name, str) or not SLUG_RE.match(name):
+3|problems.append("{} : nom invalide (minuscules, chiffres, tirets)".format(label))
+2|elif name in names:
+3|problems.append("{} : nom en double".format(label))
+2|elif name in RESERVED_ROLES:
+3|problems.append("{} : nom réservé au chef ou à un agent du plugin".format(label))
+2|names.add(name)
+2|if role["modele"] not in ALLOWED_MODELS:
+3|problems.append("{} : modèle « {} » ; attendu haiku, sonnet ou opus".format(label, role["modele"]))
+2|if not isinstance(role["mission"], str) or not role["mission"].strip():
+3|problems.append("{} : mission absente".format(label))
+2|tools = role["outils"]
+2|if not isinstance(tools, list) or "Read" not in tools or not set(tools) <= ROLE_TOOLS:
+3|problems.append("{} : outils hors de {} (Read obligatoire ; ni Agent, ni réseau)".format(
+4|label, ", ".join(sorted(ROLE_TOOLS))))
+3|tools = []
+2|acts = set(tools) & {"Write", "Edit", "Bash:commandes"}
+2|sizes = role["tailles"]
+2|if not isinstance(sizes, list) or not sizes or len(set(sizes)) != len(sizes) \
+4|or not set(sizes) <= set(TEAM_SIZES):
+3|problems.append("{} : tailles hors de {}".format(label, ", ".join(TEAM_SIZES)))
+2|skills = role["skills"]
+2|if not isinstance(skills, dict) or set(skills) != {"metier", "outils"}:
+3|problems.append("{} : skills mal formés (clés metier et outils)".format(label))
+2|else:
+3|if skills["metier"] is not None and (not isinstance(skills["metier"], str) or not skills["metier"]):
+4|problems.append("{} : skill métier invalide".format(label))
+3|tool_skill = skills["outils"]
+3|if tool_skill is not None:
+4|if not isinstance(tool_skill, dict) or set(tool_skill) != {"id", "besoin"} \
+6|or not isinstance(tool_skill["id"], str) or not SLUG_RE.match(tool_skill["id"]) \
+6|or not isinstance(tool_skill["besoin"], str) or not tool_skill["besoin"]:
+5|problems.append("{} : skill d'outil mal formé (id, besoin)".format(label))
+4|elif shared.setdefault(tool_skill["id"], tool_skill["besoin"]) != tool_skill["besoin"]:
+5|problems.append("{} : skill d'outil {} décrit autrement par un autre rôle".format(
+6|label, tool_skill["id"]))
+2|mcp = role["mcp"]
+2|if mcp is not None and (not isinstance(mcp, dict) or set(mcp) != {"outil", "version"}
+4|or mcp.get("version") != "v0.7"):
+3|problems.append("{} : mcp mal formé (outil, version v0.7)".format(label))
+2|if not isinstance(role["verifie"], bool) or not isinstance(role["contenu_hostile"], bool):
+3|problems.append("{} : verifie et contenu_hostile doivent valoir true ou false".format(label))
+2|if role["contenu_hostile"] is True and (role["modele"] != "opus" or acts):
+3|problems.append("{} : lit un contenu hostile : opus, sans écriture ni commande".format(label))
+2|if role["verifie"] is True and acts & {"Write", "Edit"}:
+3|problems.append("{} : un rôle de vérification ne modifie rien".format(label))
+1|for size in TEAM_SIZES:
+2|team = [r for r in roles if isinstance(r, dict) and isinstance(r.get("tailles"), list) and size in r["tailles"]]
+2|if not any(r.get("verifie") is True for r in team):
+3|problems.append("{} : aucun rôle de vérification pour un projet {}".format(where, size))
+2|if not any(isinstance(r.get("outils"), list) and {"Write", "Edit"} & set(r["outils"]) for r in team):
+3|problems.append("{} : aucun rôle qui produit pour un projet {}".format(where, size))
+1|return problems
+0|
+0|
+0|def teams_dir(plugin_root: str) -> str:
+1|return os.path.join(plugin_root, *TEAMS_DIR)
+0|
+0|
+0|def list_teams(plugin_root: str) -> List[str]:
+1|folder = teams_dir(plugin_root)
+1|return sorted(n[:-5] for n in os.listdir(folder) if n.endswith(".json"))
+0|
+0|
+0|def load_team(plugin_root: str, ident: str) -> dict:
+1|"""Profil d'équipe vérifié ; ForgeError s'il est inconnu ou invalide."""
+1|if not isinstance(ident, str) or not SLUG_RE.match(ident) or ident not in list_teams(plugin_root):
+2|raise ForgeError("profil d'équipe inconnu : {} (profils : {})".format(
+3|ident, ", ".join(list_teams(plugin_root))))
+1|data = read_json(os.path.join(teams_dir(plugin_root), ident + ".json"))
+1|problems = team_problems(data, ident)
+1|if problems:
+2|raise ForgeError("; ".join(problems))
+1|return data
+0|
+0|
+0|def team_for_size(data: dict, size: str) -> dict:
+1|"""Rôles retenus pour une taille, avec leurs skills préchargés et les skills à préparer."""
+1|if size not in TEAM_SIZES:
+2|raise ForgeError("taille inconnue : {} (attendu {})".format(size, ", ".join(TEAM_SIZES)))
+1|roles, skills = [], {}  # type: List[dict], Dict[str, dict]
+1|def need(name: str, layer: str, purpose: str, role: str) -> None:
+2|entry = skills.setdefault(name, {"nom": name, "couche": layer, "besoin": purpose, "roles": []})
+2|entry["roles"].append(role)
+1|for role in data["roles"]:
+2|if size not in role["tailles"]:
+3|continue
+2|preload = [CONVENTIONS_SKILL]
+2|need(CONVENTIONS_SKILL, "conventions", "commandes, style et structure du projet (toujours généré)",
+3|role["nom"])
+2|if role["skills"]["metier"]:
+3|name = "metier-" + role["nom"]
+3|preload.append(name)
+3|need(name, "metier", role["skills"]["metier"], role["nom"])
+2|if role["skills"]["outils"]:
+3|name = "outils-" + role["skills"]["outils"]["id"]
+3|preload.append(name)
+3|need(name, "outils", role["skills"]["outils"]["besoin"], role["nom"])
+2|roles.append({"nom": role["nom"], "modele": role["modele"], "mission": role["mission"],
+3|"outils": role["outils"], "skills": preload, "mcp": role["mcp"], "verifie": role["verifie"],
+3|"contenu_hostile": role["contenu_hostile"]})
+1|return {"profil": data["id"], "titre": data["titre"], "taille": size, "fini": data["fini"],
+2|"roles": roles, "skills": list(skills.values())}
+0|
+0|
 0|def check_config(project: str, plugin_root: str) -> List[str]:
 1|"""Liste des problèmes de la configuration ; liste vide = conforme."""
 1|settings = read_json(os.path.join(project, ".claude", "settings.json"))
@@ -607,13 +813,15 @@
 3|stream.reconfigure(errors="replace")
 1|parser = argparse.ArgumentParser(prog="forge_tool",
 3|description="Opérations déterministes de project-forge sur un projet.")
-1|parser.add_argument("command", choices=("install-hooks", "lock", "check", "adopt"))
+1|parser.add_argument("command", choices=("install-hooks", "lock", "check", "adopt", "team"))
 1|parser.add_argument("--project", required=True, help="dossier du projet à configurer")
 1|parser.add_argument("--plugin-root", default=DEFAULT_PLUGIN_ROOT, help="racine du plugin")
 1|parser.add_argument("--id", dest="ident", help="adopt : <catalogue>/<skill> en quarantaine")
 1|parser.add_argument("--skill", help="adopt : nom du skill adapté (.claude/skills/<nom>/)")
 1|parser.add_argument("--security", help="adopt : verdict de l'agent security")
 1|parser.add_argument("--reviewer", help="adopt : verdict du reviewer")
+1|parser.add_argument("--profile", help="team : profil d'équipe, ou « liste »")
+1|parser.add_argument("--size", help="team : petit, moyen ou grand")
 1|args = parser.parse_args(argv)
 1|try:
 2|project = project_dir(args.project)
@@ -626,6 +834,15 @@
 4|return 1
 3|print("inscrit : {} (adapté de {}@{}, empreinte d'origine {})".format(
 4|entry["path"], entry["source"]["repository"], entry["source"]["commit"][:12], entry["upstreamSha256"][:12]))
+3|return 0
+2|if args.command == "team":
+3|if args.profile == "liste":
+4|for ident in list_teams(plugin_root):
+5|data = load_team(plugin_root, ident)
+5|print("{} : {} (types : {})".format(ident, data["titre"], ", ".join(data["types"])))
+4|return 0
+3|print(json.dumps(team_for_size(load_team(plugin_root, args.profile), args.size or ""),
+4|ensure_ascii=False, indent=2))
 3|return 0
 2|if args.command == "install-hooks":
 3|for line in install_hooks(project, plugin_root):

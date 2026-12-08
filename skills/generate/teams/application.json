@@ -1,0 +1,158 @@
+{
+  "id": "application",
+  "titre": "Application (web, mobile, API, bureau, CLI, bibliothèque)",
+  "types": [
+    "web front",
+    "web back / API",
+    "full-stack",
+    "mobile",
+    "desktop",
+    "CLI",
+    "bibliothèque",
+    "data / IA",
+    "embarqué",
+    "infra / DevOps"
+  ],
+  "fini": "les tests et le linter passent",
+  "roles": [
+    {
+      "nom": "architecte",
+      "modele": "opus",
+      "mission": "Conçoit l'architecture, choisit les solutions techniques et découpe une demande en tâches indépendantes, avec un critère de « fini » pour chacune. N'écrit pas de code.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "tailles": [
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "conception d'architecture et découpage en tâches",
+        "outils": null
+      },
+      "mcp": null,
+      "verifie": false,
+      "contenu_hostile": false
+    },
+    {
+      "nom": "explorateur",
+      "modele": "haiku",
+      "mission": "Fait l'inventaire d'une zone du dépôt (fichiers, points d'entrée, dépendances) et rend un résumé factuel.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "tailles": [
+        "grand"
+      ],
+      "skills": {
+        "metier": null,
+        "outils": null
+      },
+      "mcp": null,
+      "verifie": false,
+      "contenu_hostile": false
+    },
+    {
+      "nom": "developpeur",
+      "modele": "sonnet",
+      "mission": "Réalise une tâche de code découpée par le chef : petits changements, tests d'abord, commandes du projet seulement.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Edit",
+        "Bash:commandes"
+      ],
+      "tailles": [
+        "petit",
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "façon de coder : petits changements, tests d'abord",
+        "outils": {
+          "id": "langage",
+          "besoin": "langage et framework principaux du projet"
+        }
+      },
+      "mcp": null,
+      "verifie": false,
+      "contenu_hostile": false
+    },
+    {
+      "nom": "testeur",
+      "modele": "sonnet",
+      "mission": "Écrit et lance les tests d'une tâche, cherche les cas limites, rapporte ce qui échoue avec la commande exacte.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Edit",
+        "Bash:commandes"
+      ],
+      "tailles": [
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "stratégie de test et cas limites",
+        "outils": {
+          "id": "langage",
+          "besoin": "langage et framework principaux du projet"
+        }
+      },
+      "mcp": null,
+      "verifie": false,
+      "contenu_hostile": false
+    },
+    {
+      "nom": "relecteur",
+      "modele": "sonnet",
+      "mission": "Relit le changement : justesse, lisibilité, conventions du projet, critère de « fini » rempli. Ne modifie rien.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "tailles": [
+        "petit",
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "revue de code",
+        "outils": null
+      },
+      "mcp": null,
+      "verifie": true,
+      "contenu_hostile": false
+    },
+    {
+      "nom": "securite",
+      "modele": "opus",
+      "mission": "Relit le changement sous l'angle de la sécurité : entrées non fiables, secrets, injections, permissions. Ne modifie rien.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "tailles": [
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "revue de sécurité applicative",
+        "outils": null
+      },
+      "mcp": null,
+      "verifie": false,
+      "contenu_hostile": false
+    }
+  ]
+}

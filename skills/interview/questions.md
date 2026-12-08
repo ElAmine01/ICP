@@ -44,6 +44,21 @@ Règles propres à cette section :
 - Rappeler en une phrase que la popularité d'un dépôt ne garantit pas sa sécurité, et que rien de ce qui est trouvé n'est ajouté sans son accord.
 - La réponse à `[domaine.recherche]` ne vaut que pour la recherche faite pendant `init` : elle ne change pas `[autonomie.reseau]` du projet.
 
+## 1 ter. L'équipe (v0.6)
+
+project-forge installe une équipe de sous-agents adaptée au domaine (`VISION.md`, section 7), à partir d'un **profil de départ** (`skills/generate/teams/`) : `forge_tool.py team --profile liste` les énumère.
+
+| Id | Question | Poser si | Choix proposés | Utilisé pour |
+|---|---|---|---|---|
+| [equipe.profil] | Quelle équipe de départ correspond à votre projet ? | toujours ; proposer le profil dont `types` contient `[projet.type]` | profils livrés (application · roblox · video-blender · retro-ingenierie) · aucune équipe | rôles proposés dans le plan (`forge_tool.py team`) ; « je ne sais pas » ou « aucune » : pas d'équipe |
+| [equipe.taille] | Quelle taille d'équipe ? | `[equipe.profil]` ≠ aucune | petit (le moins de rôles) · moyen · grand (tous les rôles) | rôles retenus ; défaut si « je ne sais pas » : petit |
+
+Règles propres à cette section :
+
+- Présenter les rôles du profil pour la taille proposée (nom, modèle, mission) avant de demander la confirmation.
+- Un rôle peut être retiré ou ajouté **dans le plan** ; le profil livré ne change pas.
+- Le dossier de domaine (étape 2 bis de `init`) peut suggérer un rôle de plus ou une pièce pour un rôle ; c'est l'utilisateur qui décide.
+
 ## 2. Stack et commandes
 
 | Id | Question | Poser si | Choix proposés | Utilisé pour |

@@ -22,6 +22,7 @@ allowed-tools: Read, Grep, Glob
 - Générés : `CLAUDE.md`, `.claude/settings.json`, `.claude/profile.md`, `.claude/lessons.md`, `.claude/rules/`, `.claude/skills/`, `.claude/agents/`, `.claude/forge.lock.json`, et `.claude/hooks/` si l'option « hooks dans le projet » est retenue.
 - Skills externes : si `[autonomie.skills_externes]` vaut `ask` et qu'au moins un catalogue est approuvé, recherche par le skill `research` **après** la génération de base (étape 6). Elle exige SkillSpector installé sur le poste et le binaire `claude` (passe LLM).
 - Recherche de domaine : si `[domaine.recherche]` vaut `oui`, l'agent `researcher` cherche ce qui existe déjà pour le domaine du projet et rend un **dossier de domaine**, présenté avant le plan (étape 2 bis). Découverte seulement : rien n'est récupéré ni installé à cette étape.
+- Équipe du projet : si `[equipe.profil]` n'est pas « aucune », le plan propose les rôles et les skills préchargés du profil (`forge_tool.py team`) ; les serveurs MCP des rôles attendent la v0.7.
 
 ## Rôle
 
@@ -95,6 +96,11 @@ Règles du plan :
 - Tout skill externe est signalé comme **action sensible**. Si `[autonomie.skills_externes]` vaut `ask`, ajouter au plan une ligne « recherche de skills externes » (source : entretien, `[autonomie.skills_externes]`) : elle sera faite par le skill `research` (`${CLAUDE_PLUGIN_ROOT}/skills/research/SKILL.md`) à l'étape 6, uniquement dans les catalogues choisis par l'utilisateur, avec toujours l'option « générer sur mesure ».
 - Adapter le plan au type de projet (`[projet.type]`) : projets courants → candidats externes possibles ; projets de niche → génération à partir de l'analyse et de l'entretien.
 - Un candidat du dossier de domaine n'entre dans le plan que si l'utilisateur l'a retenu à l'étape 2 bis ; sa source est `recherche de domaine : <propriétaire/dépôt>`.
+- **Équipe du projet** (v0.6), si `[equipe.profil]` ≠ aucune : lancer `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/forge_tool.py" team --project "$CLAUDE_PROJECT_DIR" --profile <[equipe.profil]> --size <[equipe.taille]>` (code 2 : profil invalide, ne rien proposer). Ajouter au plan :
+  - une ligne par rôle : agent `.claude/agents/<nom>.md`, avec son modèle et sa mission (source : `profil d'équipe : <profil>, <taille>`) ; `Bash:commandes` devient les commandes réelles du profil, sinon le rôle n'a pas `Bash` ;
+  - une ligne par skill à préparer : `.claude/skills/<nom>/SKILL.md` (modèle `role-skill.md`). `conventions-projet` est toujours généré ; un skill `metier-…` ou `outils-…` est généré à partir du besoin décrit, sauf si l'utilisateur a retenu pour lui une pièce du dossier de domaine (elle passe alors par le skill `research`) ;
+  - pour un rôle qui prévoit un serveur MCP : une ligne « serveur MCP <outil> : prévu pour la v0.7, non installé ».
+  Le chef de projet (le Claude principal) et l'éclaireur (`scout`) ne sont pas dans le plan : ils existent toujours.
 
 ## Étape 4 — Validation
 

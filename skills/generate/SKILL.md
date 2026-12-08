@@ -31,6 +31,7 @@ allowed-tools: Read, Grep, Glob
 | `.claude/lessons.md` | `forge_lessons.py init`, seulement s'il n'existe pas | `templates/lessons.md` |
 | `.claude/rules/<nom>.md` | agent `project-forge:generator` | `templates/rule.md` |
 | `.claude/skills/<nom>/SKILL.md` | agent `project-forge:generator` | `templates/skill.md` |
+| `.claude/skills/<nom>/SKILL.md` (skill de rôle, préchargé par l'équipe, v0.6) | agent `project-forge:generator` | `templates/role-skill.md` |
 | `.claude/agents/<nom>.md` | agent `project-forge:generator` | `templates/agent.md` |
 | `.claude/hooks/` | `forge_tool.py install-hooks` | copie exacte des hooks du plugin |
 | `.claude/forge.lock.json` | `forge_tool.py lock` | inventaire et empreintes SHA-256 |
@@ -48,7 +49,7 @@ Les skills externes ne sont pas récupérés ici : c'est le rôle du skill `rese
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/forge_lessons.py" init --project "$CLAUDE_PROJECT_DIR"
    ```
    Tu n'écris jamais `.claude/lessons.md` toi-même : le hook `confine-to-project` le bloque, et Claude Code demande l'accord de l'utilisateur pour chaque commande d'écriture de `forge_lessons.py`.
-4. **Règles, skills, agents** : si le plan en contient, lancer l'agent `project-forge:generator` (sans préciser de modèle) avec seulement ces lignes du plan, le chemin de `.claude/profile.md`, le résumé de l'analyse et le chemin des modèles. Reprendre ses « Signalements » dans le rapport final.
+4. **Règles, skills, agents** : si le plan en contient, lancer l'agent `project-forge:generator` (sans préciser de modèle) avec seulement ces lignes du plan, le chemin de `.claude/profile.md`, le résumé de l'analyse et le chemin des modèles ; si le plan contient une équipe (v0.6), ajouter la sortie de `forge_tool.py team` (rôles, skills préchargés, skills à préparer). `forge_tool.py check` refuse ensuite tout skill préchargé absent de `.claude/skills/` ou marqué `disable-model-invocation`. Reprendre ses « Signalements » dans le rapport final.
 5. **Hooks dans le projet** : si le plan le prévoit (voir « Hooks de sécurité »), lancer :
    ```
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/forge_tool.py" install-hooks --project "$CLAUDE_PROJECT_DIR"

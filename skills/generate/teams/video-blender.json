@@ -1,0 +1,141 @@
+{
+  "id": "video-blender",
+  "titre": "Vidéo avec Blender",
+  "types": [
+    "vidéo / 3D"
+  ],
+  "fini": "le rendu se termine sans erreur ; durée et format respectés",
+  "roles": [
+    {
+      "nom": "scenariste",
+      "modele": "sonnet",
+      "mission": "Écrit le script et le découpage de la vidéo (plans, durées, texte), dans un document court.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Edit"
+      ],
+      "tailles": [
+        "petit",
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "écriture de script vidéo et découpage",
+        "outils": null
+      },
+      "mcp": null,
+      "verifie": false,
+      "contenu_hostile": false
+    },
+    {
+      "nom": "artiste-3d",
+      "modele": "sonnet",
+      "mission": "Modélise et prépare les scènes dans Blender à partir du découpage.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Edit",
+        "Bash:commandes"
+      ],
+      "tailles": [
+        "petit",
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "modélisation et éclairage 3D",
+        "outils": {
+          "id": "blender-python",
+          "besoin": "API Python de Blender"
+        }
+      },
+      "mcp": {
+        "outil": "Blender",
+        "version": "v0.7"
+      },
+      "verifie": false,
+      "contenu_hostile": false
+    },
+    {
+      "nom": "animateur",
+      "modele": "sonnet",
+      "mission": "Anime les scènes selon le découpage : mouvements, caméras, rythme.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Edit",
+        "Bash:commandes"
+      ],
+      "tailles": [
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "animation 3D",
+        "outils": {
+          "id": "blender-python",
+          "besoin": "API Python de Blender"
+        }
+      },
+      "mcp": {
+        "outil": "Blender",
+        "version": "v0.7"
+      },
+      "verifie": false,
+      "contenu_hostile": false
+    },
+    {
+      "nom": "monteur",
+      "modele": "sonnet",
+      "mission": "Assemble les rendus, le son et les titres en une vidéo au format demandé.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Edit",
+        "Bash:commandes"
+      ],
+      "tailles": [
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "montage vidéo",
+        "outils": null
+      },
+      "mcp": null,
+      "verifie": false,
+      "contenu_hostile": false
+    },
+    {
+      "nom": "relecteur",
+      "modele": "sonnet",
+      "mission": "Vérifie le rendu : durée, format, rythme, cohérence avec le script. Ne modifie rien.",
+      "outils": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "tailles": [
+        "petit",
+        "moyen",
+        "grand"
+      ],
+      "skills": {
+        "metier": "relecture vidéo (rythme, cohérence)",
+        "outils": null
+      },
+      "mcp": null,
+      "verifie": true,
+      "contenu_hostile": false
+    }
+  ]
+}

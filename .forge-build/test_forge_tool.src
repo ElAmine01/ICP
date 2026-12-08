@@ -405,5 +405,147 @@
 2|self.assertIn("inscrit : .claude/skills/pdf-tools/SKILL.md", done.stdout.decode("utf-8"))
 0|
 0|
+0|ROLE_SKILL = ("---\nname: {}\ndescription: Conventions du projet pour les rôles de l'équipe.\n"
+3|"allowed-tools: Read, Grep, Glob\n---\n"
+3|"<!-- project-forge: source = profil d'équipe : application -->\n# Conventions\n")
+0|
+0|
+0|class PreloadTest(ProjectCase):
+1|"""skills: d'un agent généré : un skill absent ou désactivé serait ignoré SANS ERREUR."""
+1|
+1|def team_agent(self, skills_block):
+2|return AGENT.replace("model: haiku\n", "model: haiku\n" + skills_block)
+1|
+1|def test_preloaded_skills_parsing(self):
+2|cases = [
+3|("liste-yaml", "skills:\n  - a-b\n  - 'c-d'\n", ["a-b", "c-d"]),
+3|("liste-virgules", "skills: a-b, c-d\n", ["a-b", "c-d"]),
+3|("liste-crochets", "skills: [a-b, \"c-d\"]\n", ["a-b", "c-d"]),
+3|("absent", "", []),
+2|]
+2|for label, block, expected in cases:
+3|with self.subTest(cas=label):
+4|self.assertEqual(ft.preloaded_skills(self.team_agent(block)), expected)
+1|
+1|def test_conforming_preload(self):
+2|self.write(".claude/skills/conventions-projet/SKILL.md", ROLE_SKILL.format("conventions-projet"))
+2|self.write(".claude/agents/test-runner.md", self.team_agent("skills:\n  - conventions-projet\n"))
+2|self.configure()
+2|self.assertEqual(self.problems(), [])
+1|
+1|def test_detects(self):
+2|many = "skills:\n" + "".join("  - s{:02d}\n".format(i) for i in range(33))
+2|cases = [
+3|("absent", "skills:\n  - metier-testeur\n", "skill préchargé introuvable"),
+3|("absent-virgules", "skills: conventions-projet, metier-testeur\n", "skill préchargé introuvable"),
+3|("plugin", "skills:\n  - other-plugin:review\n", "nom invalide"),
+3|("remontee", "skills:\n  - ../../outside\n", "nom invalide"),
+3|("double", "skills:\n  - conventions-projet\n  - conventions-projet\n", "en double"),
+3|("desactive", "skills:\n  - add-route\n", None),
+3|("trop", many, "Claude Code n'injecte que"),
+2|]
+2|for label, block, fragment in cases:
+3|with self.subTest(cas=label):
+4|self.setUp()
+4|self.write(".claude/skills/conventions-projet/SKILL.md", ROLE_SKILL.format("conventions-projet"))
+4|if label == "desactive":
+5|self.write(".claude/skills/add-route/SKILL.md", SKILL.replace(
+6|"allowed-tools: Read, Grep, Glob\n", "allowed-tools: Read, Grep, Glob\n"
+6|"disable-model-invocation: true\n"))
+5|fragment = "disable-model-invocation"
+4|self.write(".claude/agents/test-runner.md", self.team_agent(block))
+4|self.configure()
+4|self.assertProblem(fragment)
+0|
+0|
+0|class TeamTest(unittest.TestCase):
+1|"""Profils d'équipe livrés (skills/generate/teams/) et leur format (VISION.md, section 7)."""
+1|
+1|def test_shipped_profiles_are_valid(self):
+2|idents = ft.list_teams(ROOT)
+2|self.assertEqual(idents, ["application", "retro-ingenierie", "roblox", "video-blender"])
+2|for ident in idents:
+3|with self.subTest(profil=ident):
+4|self.assertEqual(ft.team_problems(ft.read_json(os.path.join(ft.teams_dir(ROOT),
+5|ident + ".json")), ident), [])
+1|
+1|def test_types_match_interview(self):
+2|"""Chaque type de projet de l'entretien (sauf « autre ») a un profil de départ."""
+2|with open(os.path.join(ROOT, "skills/interview/questions.md"), encoding="utf-8") as handle:
+3|line = next(l for l in handle if l.startswith("| [projet.type]"))
+2|offered = [t.strip() for t in line.split("|")[4].split("·")]
+2|covered = set()
+2|for ident in ft.list_teams(ROOT):
+3|covered |= set(ft.load_team(ROOT, ident)["types"])
+2|self.assertEqual(sorted(t for t in offered if not t.startswith("autre")), sorted(covered))
+1|
+1|def test_team_for_size(self):
+2|team = ft.team_for_size(ft.load_team(ROOT, "retro-ingenierie"), "petit")
+2|names = [r["nom"] for r in team["roles"]]
+2|self.assertEqual(names, ["analyste-binaire", "redacteur", "verificateur"])
+2|analyst = team["roles"][0]
+2|self.assertEqual((analyst["modele"], analyst["outils"]), ("opus", ["Read", "Grep", "Glob"]))
+2|self.assertEqual(analyst["skills"], ["conventions-projet", "metier-analyste-binaire", "outils-desassembleur"])
+2|shared = {s["nom"]: s["roles"] for s in team["skills"]}
+2|self.assertEqual(shared["conventions-projet"], names)
+2|grand = ft.team_for_size(ft.load_team(ROOT, "application"), "grand")
+2|self.assertEqual({s["nom"]: s["roles"] for s in grand["skills"]}["outils-langage"],
+3|["developpeur", "testeur"])
+2|with self.assertRaises(ft.ForgeError):
+3|ft.team_for_size(ft.load_team(ROOT, "application"), "enorme")
+1|
+1|def test_unknown_profile(self):
+2|for ident in ("inconnu", "../agents/scout", "", None):
+3|with self.subTest(profil=ident):
+4|with self.assertRaises(ft.ForgeError):
+5|ft.load_team(ROOT, ident)
+1|
+1|def test_refused_profiles(self):
+2|base = ft.load_team(ROOT, "retro-ingenierie")
+2|def changed(index, **values):
+3|data = json.loads(json.dumps(base))
+3|data["roles"][index].update(values)
+3|return data
+2|cases = [
+3|("modele-inherit", changed(1, modele="inherit")),
+3|("outil-agent", changed(1, outils=["Read", "Agent"])),
+3|("outil-reseau", changed(1, outils=["Read", "WebFetch"])),
+3|("bash-libre", changed(1, outils=["Read", "Bash"])),
+3|("sans-read", changed(1, outils=["Grep"])),
+3|("hostile-sonnet", changed(0, modele="sonnet")),
+3|("hostile-ecrit", changed(0, outils=["Read", "Write"])),
+3|("hostile-commande", changed(0, outils=["Read", "Bash:commandes"])),
+3|("verificateur-ecrit", changed(4, outils=["Read", "Edit"])),
+3|("nom-reserve", changed(1, nom="scout")),
+3|("nom-chef", changed(1, nom="chef-de-projet")),
+3|("nom-invalide", changed(1, nom="../x")),
+3|("nom-double", changed(1, nom="redacteur")),
+3|("taille-inconnue", changed(1, tailles=["enorme"])),
+3|("sans-taille", changed(1, tailles=[])),
+3|("mcp-installe", changed(0, mcp={"outil": "Ghidra", "version": "v0.6"})),
+3|("skill-outil-incoherent", changed(3, skills={"metier": None, "outils": {"id": "desassembleur", "besoin": "autre"}})),
+3|("cle-en-trop", changed(1, permission="bypassPermissions")),
+3|("sans-verification-petit", changed(4, tailles=["grand"])),
+3|("sans-production-petit", changed(2, tailles=["grand"])),
+3|("id-different", dict(base, id="autre")),
+3|("sans-fini", dict(base, fini="")),
+3|("sans-roles", dict(base, roles=[])),
+2|]
+2|for label, data in cases:
+3|with self.subTest(cas=label):
+4|self.assertTrue(ft.team_problems(data, "retro-ingenierie"), label)
+1|
+1|def test_command_line(self):
+2|env = dict(os.environ, PYTHONIOENCODING="utf-8")
+2|script = os.path.join(ROOT, "scripts", "forge_tool.py")
+2|done = subprocess.run([sys.executable, script, "team", "--project", ROOT, "--profile", "roblox",
+3|"--size", "moyen"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+2|self.assertEqual(done.returncode, 0, done.stderr)
+2|self.assertEqual(json.loads(done.stdout.decode("utf-8"))["profil"], "roblox")
+2|bad = subprocess.run([sys.executable, script, "team", "--project", ROOT, "--profile", "inconnu",
+3|"--size", "moyen"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+2|self.assertEqual(bad.returncode, 2)
+0|
+0|
 0|if __name__ == "__main__":
 1|unittest.main()
